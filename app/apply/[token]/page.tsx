@@ -152,16 +152,24 @@ export default function ApplyPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!position || !file) return
+    if (!position) return
+    if (!file) {
+      setSubmitError('Please upload your CV (PDF) before submitting.')
+      return
+    }
 
     if (position.screeningQuestions.length > 0) {
       const errors = answers.map((a) => !a.trim())
       setAnswersErrors(errors)
-      if (errors.some(Boolean)) return
+      if (errors.some(Boolean)) {
+        setSubmitError('Please answer all screening questions.')
+        return
+      }
     }
 
     if (!consentChecked) {
       setConsentError(true)
+      setSubmitError('Please confirm your consent to continue.')
       return
     }
 
@@ -185,7 +193,7 @@ export default function ApplyPage() {
       fd.append('availabilitySlots', JSON.stringify(isoSlots))
 
       const res = await fetch(`/api/apply/${token}/submit`, { method: 'POST', body: fd })
-      const d = await res.json()
+      const d = await res.json().catch(() => ({}))
       if (!res.ok && !d.rejected) {
         setSubmitError(d.error ?? 'Submission failed. Please try again.')
         setState('form')
@@ -536,24 +544,24 @@ export default function ApplyPage() {
 
             <button
               type="submit"
-              disabled={state === 'submitting' || !file}
+              disabled={state === 'submitting'}
               style={{
                 width: '100%',
                 marginTop: 28,
-                background: state === 'submitting' || !file ? '#d5d0ca' : '#8CF000',
-                color: state === 'submitting' || !file ? '#9a9490' : '#000',
+                background: state === 'submitting' ? '#d5d0ca' : '#8CF000',
+                color: state === 'submitting' ? '#9a9490' : '#000',
                 border: 'none',
                 borderRadius: 12,
                 padding: '14px 24px',
                 fontSize: 15,
                 fontWeight: 700,
-                cursor: state === 'submitting' || !file ? 'not-allowed' : 'pointer',
+                cursor: state === 'submitting' ? 'not-allowed' : 'pointer',
                 transition: 'background 0.15s',
                 fontFamily: 'Arial, "Open Sans", sans-serif',
                 letterSpacing: '0.01em',
               }}
-              onMouseEnter={(e) => { if (state !== 'submitting' && file) (e.target as HTMLButtonElement).style.background = '#7ada00' }}
-              onMouseLeave={(e) => { if (state !== 'submitting' && file) (e.target as HTMLButtonElement).style.background = '#8CF000' }}
+              onMouseEnter={(e) => { if (state !== 'submitting') (e.target as HTMLButtonElement).style.background = '#7ada00' }}
+              onMouseLeave={(e) => { if (state !== 'submitting') (e.target as HTMLButtonElement).style.background = '#8CF000' }}
             >
               {state === 'submitting' ? 'Submitting…' : 'Submit Application'}
             </button>
