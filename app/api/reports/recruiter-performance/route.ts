@@ -1,5 +1,5 @@
 import { auth } from '@/lib/auth'
-import { getRedeploymentHireWeight } from '@/lib/redeployment-hire'
+import { getRedeploymentHireWeight, getRecruiterClosuresTargets } from '@/lib/redeployment-hire'
 import { db } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
 import { addBusinessDays, businessDaysBetween, elapsedBusinessDays } from '@/lib/business-days'
@@ -257,6 +257,7 @@ export async function GET(req: NextRequest) {
     })
 
     const redeployWeight = await getRedeploymentHireWeight()
+    const closuresGoal = await getRecruiterClosuresTargets()
     // Closures: distinct candidate-positions moved to HIRED in month (earliest move = hire date)
     const closuresRaw = await db.$queryRaw<{
       recruiterId: string; positionId: string; cpId: string
@@ -411,9 +412,9 @@ export async function GET(req: NextRequest) {
       const redeployHires = myClosures.filter((c) => c.redeploymentHire).length
       const normalHires = myClosures.length - redeployHires
       const closureCount = normalHires + redeployHires * redeployWeight
-      const closureTarget = openHeadcount < 2 ? openHeadcount : 2
+      const closureTarget = openHeadcount < closuresGoal.target ? openHeadcount : closuresGoal.target
       const closureIsNA = openHeadcount === 0
-      const closureIsLowDemand = !closureIsNA && openHeadcount < 2
+      const closureIsLowDemand = !closureIsNA && openHeadcount < closuresGoal.target
 
       // Achievement: weighted attainment, each KPI capped at 100%, N/A weights re-normalized
       const cap = (x: number) => Math.min(1, x)
@@ -509,7 +510,7 @@ export async function GET(req: NextRequest) {
           shortlist: shortAgg,
         },
         techPassRate: { rate: techPassRate, advances: techAdvances, total: techTotal },
-        closures: { count: closureCount, hires: normalHires, redeployHires, redeployWeight, target: closureTarget, stretch: 3, isLowDemand: closureIsLowDemand, isNA: closureIsNA },
+        closures: { count: closureCount, hires: normalHires, redeployHires, redeployWeight, target: closureTarget, stretch: closuresGoal.stretch, isLowDemand: closureIsLowDemand, isNA: closureIsNA },
         achievement: {
           score: achievementScore,
           naKpis: breakdown.filter((b) => b.attainment == null).map((b) => b.label),
