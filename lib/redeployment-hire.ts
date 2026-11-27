@@ -50,16 +50,9 @@ export async function getRedeploymentHireWeight(): Promise<number> {
   return Number.isFinite(n) && n >= 0 ? n : REDEPLOYMENT_HIRE_WEIGHT_DEFAULT
 }
 
-// Recruiter Performance Closures target / stretch per month (SystemSettings, /settings)
-const CLOSURES_DEFAULTS = {
-  RECRUITER_CLOSURES_TARGET: { value: 3, description: 'Recruiter Performance: monthly Closures target (capped by open headcount).' },
-  RECRUITER_CLOSURES_STRETCH: { value: 4, description: 'Recruiter Performance: monthly Closures stretch goal.' },
-} as const
-
+// Recruiter Performance Closures target / stretch per month (now part of lib/recruiter-targets)
 export async function getRecruiterClosuresTargets(): Promise<{ target: number; stretch: number }> {
-  const rows = await Promise.all(Object.entries(CLOSURES_DEFAULTS).map(([key, d]) =>
-    db.systemSettings.upsert({ where: { key }, update: {}, create: { key, value: String(d.value), description: d.description } }),
-  ))
-  const val = (i: number, fallback: number) => { const n = Number(rows[i].value); return Number.isFinite(n) && n > 0 ? n : fallback }
-  return { target: val(0, CLOSURES_DEFAULTS.RECRUITER_CLOSURES_TARGET.value), stretch: val(1, CLOSURES_DEFAULTS.RECRUITER_CLOSURES_STRETCH.value) }
+  const { getRecruiterTargets } = await import('./recruiter-targets')
+  const t = await getRecruiterTargets()
+  return { target: t.closuresTarget, stretch: t.closuresStretch }
 }

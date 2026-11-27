@@ -9,11 +9,13 @@ function encodeSubject(subject: string): string {
   return subject
 }
 
-function buildRawEmail({ from, to, subject, html }: { from: string; to: string; subject: string; html: string }): string {
+function buildRawEmail({ from, to, subject, html, bcc }: { from: string; to: string; subject: string; html: string; bcc?: string[] }): string {
   const encodedBody = Buffer.from(html, 'utf-8').toString('base64')
   const raw = [
     `From: ${from}`,
     `To: ${to}`,
+    // Gmail delivers to Bcc recipients and strips the header from what To sees
+    ...(bcc && bcc.length > 0 ? [`Bcc: ${bcc.join(', ')}`] : []),
     `Subject: ${encodeSubject(subject)}`,
     'MIME-Version: 1.0',
     'Content-Type: text/html; charset=utf-8',
@@ -202,7 +204,7 @@ async function getHeaderHtml(html: string): Promise<string> {
 }
 
 // Shared by both senders: 'placeholder' / 'not-connected' when nothing was sent, 'sent' on success; Gmail errors throw
-async function deliverViaSystemGmail({ to, subject, html }: { to: string; subject: string; html: string }): Promise<'sent' | 'placeholder' | 'not-connected'> {
+async function deliverViaSystemGmail({ to, subject, html, bcc }: { to: string; subject: string; html: string; bcc?: string[] }): Promise<'sent' | 'placeholder' | 'not-connected'> {
   if (isPlaceholderEmail(to)) return 'placeholder'
   const account = await db.systemEmailAccount.findUnique({ where: { purpose: 'system_notifications' } })
   if (!account?.refreshToken) return 'not-connected'
@@ -232,7 +234,7 @@ async function deliverViaSystemGmail({ to, subject, html }: { to: string; subjec
   })
 
   const from = account.connectedEmail ?? 'me'
-  const raw = buildRawEmail({ from, to, subject, html: finalHtml })
+  const raw = buildRawEmail({ from, to, subject, html: finalHtml, bcc: (bcc ?? []).filter((b) => b && !isPlaceholderEmail(b) && b.toLowerCase() !== to.toLowerCase()) })
 
   const gmail = google.gmail({ version: 'v1', auth: oauth2Client })
   await gmail.users.messages.send({ userId: 'me', requestBody: { raw } })
@@ -257,7 +259,7 @@ export async function sendEmailViaSystemGmail({
 export type SystemEmailResult = { sent: true } | { sent: false; reason: string }
 
 // Reports whether the email actually went out (never throws), for callers that must not claim "sent" on a skip
-export async function trySendEmailViaSystemGmail(args: { to: string; subject: string; html: string }): Promise<SystemEmailResult> {
+export async function trySendEmailViaSystemGmail(args: { to: string; subject: string; html: string; bcc?: string[] }): Promise<SystemEmailResult> {
   try {
     const outcome = await deliverViaSystemGmail(args)
     if (outcome === 'sent') return { sent: true }

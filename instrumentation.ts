@@ -6,6 +6,8 @@ export async function register() {
     startBulkUploadWorker()
     const { startRedeploymentCron } = await import('./lib/redeployment-cron')
     startRedeploymentCron()
+    const { startRecruiterWeeklyCron } = await import('./lib/recruiter-weekly-cron')
+    startRecruiterWeeklyCron()
     const { runRedeploymentHireBackfill } = await import('./lib/redeployment-hire')
     void runRedeploymentHireBackfill()
   }
