@@ -550,6 +550,7 @@ export async function computeRecruiterPerformance(monthArg?: string | null, now:
     elapsedBD,
     metrics,
     targets: T,
+    redeployWeight,
     generatedAt: new Date().toISOString(),
   }
 }

@@ -2,6 +2,7 @@
 
 import { Fragment, useState, useEffect, useCallback, useMemo, createContext, useContext, type ReactNode } from 'react'
 import type { RecruiterTargets } from '@/lib/recruiter-targets'
+import { recruiterCalculationNotes } from '@/lib/recruiter-calculation-notes'
 import { RedeployBadge } from '@/components/app/RedeployBadge'
 import Link from 'next/link'
 import { ProactiveBadge } from '@/components/app/ProactiveBadge'
@@ -58,6 +59,7 @@ interface ReportData {
   isCurrentMonth: boolean
   metrics: RecruiterKPI[]
   targets: RecruiterTargets
+  redeployWeight: number
 }
 
 // Targets come from SystemSettings via the report API (Settings → Recruiter targets)
@@ -695,11 +697,14 @@ export default function RecruiterPerformancePage() {
             </div>
           </div>
 
-          <p className="text-xs text-gray-400">
-            <span className="text-[#2F2C29] font-medium">✓</span> target met ·{' '}
-            <span className="text-amber-500">◐</span> within 20% of target{data.isCurrentMonth ? ' or on pace' : ''} ·{' '}
-            <span className="text-gray-400">○</span> below · bd = business days (Mon–Fri)
-          </p>
+          <details className="text-xs text-gray-500">
+            <summary className="cursor-pointer text-gray-400">
+              <span className="text-[#2F2C29] font-medium">✓</span> met · <span className="text-amber-500">◐</span> close · <span className="text-gray-400">○</span> below · bd = business days (Mon–Fri) · <span className="underline underline-offset-2">How this is calculated</span>
+            </summary>
+            <ul className="mt-2 list-disc pl-5 space-y-0.5 max-w-4xl">
+              {recruiterCalculationNotes(data.targets, data.redeployWeight).map((n) => <li key={n}>{n}</li>)}
+            </ul>
+          </details>
 
           <ActivitySection metrics={data.metrics} month={data.month} />
         </TargetsCtx.Provider>

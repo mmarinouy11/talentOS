@@ -1,5 +1,6 @@
 import { db } from './db'
 import { trySendEmailViaSystemGmail } from './email'
+import { recruiterCalculationNotes } from './recruiter-calculation-notes'
 import { computeRecruiterPerformance, type RecruiterMetrics, type RecruiterPerformanceData } from './recruiter-performance'
 
 // Weekly "your results" email: one email per recruiter (To = that recruiter only, BCC = active ADMINs),
@@ -134,6 +135,8 @@ export function renderRecruiterEmail(m: RecruiterMetrics, data: RecruiterPerform
       ${list('First submission pending or late', posItems, 'None — every assigned position has its first submission on time.')}
       ${list('Qualified candidates this week', qItems, 'None yet this week.')}
       ${list('Closures this month', cItems, 'No closures yet this month.')}
+      <p style="margin:26px 0 4px 0;font-size:11px;font-weight:bold;color:${C.muted};text-transform:uppercase;letter-spacing:0.04em;">How this is calculated</p>
+      <ul style="margin:0;padding-left:16px;font-size:11px;color:${C.muted};line-height:1.5;">${recruiterCalculationNotes(T, data.redeployWeight).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
       ${home !== '/' ? `<p style="margin:26px 0 0 0;"><a href="${esc(home)}" style="display:inline-block;background:${C.charcoal};color:${C.lime};font-weight:bold;font-size:13px;padding:10px 18px;border-radius:6px;text-decoration:none;">Open TalentOS</a></p>` : ''}
     </div>
   </div>
