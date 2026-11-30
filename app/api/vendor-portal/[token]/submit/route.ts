@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { cvTextForParser } from '@/lib/cv-parser'
 import { fillCvExperienceFromDrive } from '@/lib/cv-experience'
 import { START_AVAILABILITY_VALUES } from '@/lib/start-availability'
 import { db } from '@/lib/db'
@@ -138,7 +139,7 @@ export async function POST(
       .catch(() => null),
     cvText
       ? callClaudeJSON<ParsedCV>(
-          `Parse this CV and return the structured JSON:\n\n${cvText.slice(0, 8000)}`,
+          `Parse this CV and return the structured JSON:\n\n${cvTextForParser(cvText, 'vendor portal submission')}`,
           'FAST',
           CV_PARSE_SYSTEM
         ).catch(() => null)

@@ -56,6 +56,16 @@ export interface ParsedCv {
 
 const MIN_TEXT_LENGTH = 100
 
+// Max CV text sent to the parser (all pages are extracted; LinkedIn exports put the sidebar first, so long
+// profiles used to lose later experience at the old 8,000 limit). Truncation is logged with the context given.
+export const CV_PARSE_MAX_INPUT_CHARS = 30_000
+
+export function cvTextForParser(text: string, context: string): string {
+  if (text.length <= CV_PARSE_MAX_INPUT_CHARS) return text
+  console.warn(`[cv-parser] CV text truncated for ${context}: ${text.length} → ${CV_PARSE_MAX_INPUT_CHARS} characters`)
+  return text.slice(0, CV_PARSE_MAX_INPUT_CHARS)
+}
+
 function isGlyphGarbage(text: string): boolean {
   const tokens = text.trim().split(/\s+/)
   if (tokens.length < 20) return false
@@ -83,13 +93,13 @@ async function parsePdfAsDocument(buffer: Buffer): Promise<ParsedCv> {
   return JSON.parse(clean) as ParsedCv
 }
 
-export async function parseCvFromBuffer(buffer: Buffer, kind: 'pdf' | 'docx' = 'pdf'): Promise<ParsedCv> {
+export async function parseCvFromBuffer(buffer: Buffer, kind: 'pdf' | 'docx' = 'pdf', context = 'unknown CV'): Promise<ParsedCv> {
   if (kind === 'docx') {
     const mammoth = await import('mammoth')
     const text = (await mammoth.extractRawText({ buffer })).value
     if (text.trim().length < 20) throw new Error('Could not extract text from this DOCX file.')
     return callClaudeJSON<ParsedCv>(
-      `Parse this CV and return the structured JSON:\n\n${text.slice(0, 8000)}`,
+      `Parse this CV and return the structured JSON:\n\n${cvTextForParser(text, context)}`,
       'FAST',
       CV_PARSE_SYSTEM_PROMPT,
       { maxTokens: CV_PARSE_MAX_TOKENS, failOnTruncation: true },
@@ -132,7 +142,7 @@ export async function parseCvFromBuffer(buffer: Buffer, kind: 'pdf' | 'docx' = '
   }
 
   return callClaudeJSON<ParsedCv>(
-    `Parse this CV and return the structured JSON:\n\n${text.slice(0, 8000)}`,
+    `Parse this CV and return the structured JSON:\n\n${cvTextForParser(text, context)}`,
     'FAST',
     CV_PARSE_SYSTEM_PROMPT,
     { maxTokens: CV_PARSE_MAX_TOKENS, failOnTruncation: true },

@@ -3,10 +3,11 @@ import type { Prisma, SourceType } from '@prisma/client'
 import { db } from './db'
 import { callClaudeJSON, MODELS } from './anthropic'
 import { locationAllowed } from './location'
+import { loadCvTextForScoring, FIT_CV_TEXT_MAX_CHARS } from './cv-text'
 import { HIRED_CANDIDATE_POSITION_WHERE, isPositionFulfilled } from './position-fulfillment'
 
 // Bump whenever the fit prompt, rubric or output shape changes: invalidates every cached score
-export const FIT_PROMPT_VERSION = 'fit-v2'
+export const FIT_PROMPT_VERSION = 'fit-v3'
 
 const SYSTEM_PROMPT = `You are a recruiting intelligence system. Score how well a candidate matches a job position.
 Return ONLY valid JSON with no markdown:
@@ -25,12 +26,15 @@ Scoring rules:
 - technicalFitScore: % of required JD skills that candidate has
 - seniorityFitScore: how well candidate seniority matches expected seniority
 - domainFitScore: relevance of candidate experience to the role domain
-- communicationFitScore: language match + communication profile
+- communicationFitScore: English communication, based ONLY on explicit evidence (see rules below)
 - fitScore: weighted average (technical 40%, seniority 25%, domain 20%, communication 15%)
 - Be honest — a 60 is a decent match, 80+ is strong, 90+ is exceptional
 - fitSummary: 2-3 sentences explaining the overall match
 - fitStrengths: 3-5 specific matching points
 - fitGaps: 2-4 missing skills or mismatches
+- Use ALL the evidence: the parsed profile, the work history and the full CV text. If the CV text shows experience, a domain or a skill, count it even when the summary or skills list omits it. Never state that something is missing when the CV text shows it
+- Language neutrality: the CV may be written in Spanish, Portuguese or English. The CV's language must not change ANY dimension. Treat equivalent terms as the same skill or experience (e.g. "pruebas de regresión" = "testes de regressão" = regression testing; "Líder de Pruebas" = Test Lead; "banca" / "bancário" = banking)
+- communicationFitScore rules: score only from explicit evidence of English: a stated English level (e.g. "English C1", "Inglés avanzado", "Inglês fluente"), work with English-speaking clients/teams or US/UK companies, or screening notes. Never infer English level from the language the CV is written in, and never call the candidate bilingual or fluent without explicit evidence. With no evidence at all, use 70 (neutral) and add "No evidence of English level" to fitGaps; this is not a penalty
 - strongestRoles: 2-3 generic role types where this candidate is strongest overall, independent of this position (e.g. "Backend Engineer (Node.js)", "Data Engineer")`
 
 export interface FitScoreResult {
@@ -55,7 +59,22 @@ const SHORTLIST_SIZE = 2
 type ScoringCandidate = {
   id: string; firstName: string; lastName: string; seniority: string | null; yearsOfExperience: number | null
   skills: string[]; languages: string[]; summary: string | null; country: string | null; cvDriveId: string | null
+  cvExperience?: Prisma.JsonValue | null
   sourcedByType?: SourceType | null
+}
+
+// Parsed work history as compact text for the scoring prompt
+function workHistoryText(v: Prisma.JsonValue | null | undefined): string {
+  if (!Array.isArray(v) || v.length === 0) return 'Not available'
+  const str = (x: unknown) => (typeof x === 'string' ? x.trim() : typeof x === 'number' ? String(x) : '')
+  return v.map((e) => {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return ''
+    const r = e as Record<string, unknown>
+    const head = [str(r.title), str(r.company)].filter(Boolean).join(' — ')
+    const dates = [str(r.startDate), str(r.endDate)].filter(Boolean).join(' – ')
+    const bullets = Array.isArray(r.bullets) ? r.bullets.map(str).filter(Boolean).map((b) => `  • ${b}`).join('\n') : ''
+    return [`- ${head}${dates ? ` (${dates})` : ''}`, bullets].filter(Boolean).join('\n')
+  }).filter(Boolean).join('\n')
 }
 type ScoringPosition = {
   id: string; title: string; client: string; coreSkills: string[]; jdSkills: string[]; jdSeniority: string | null
@@ -88,7 +107,31 @@ Seniority: ${candidate.seniority ?? 'Not specified'}
 Years of Experience: ${candidate.yearsOfExperience ?? 'Not specified'}
 Skills: ${candidate.skills.join(', ') || 'Not specified'}
 Languages: ${candidate.languages.join(', ') || 'Not specified'}
-Summary: ${candidate.summary ?? 'Not specified'}`
+Summary: ${candidate.summary ?? 'Not specified'}
+
+WORK HISTORY (parsed from the CV):
+${workHistoryText(candidate.cvExperience)}`
+}
+
+// The full CV text is appended only when an AI call is made. It is not part of the hash: it is derived from the
+// CV file, whose ID is already hashed, so cache lookups never need to download the CV.
+async function withCvText(prompt: string, cvDriveId: string | null): Promise<{ prompt: string; note: string | null }> {
+  const cv = await loadCvTextForScoring(cvDriveId)
+  if (!cv.text) return { prompt: `${prompt}\n\nFULL CV TEXT: Not available${cv.note ? ` (${cv.note})` : ''}`, note: cv.note }
+  const header = cv.truncated
+    ? `FULL CV TEXT (all pages, truncated to the first ${FIT_CV_TEXT_MAX_CHARS.toLocaleString('en-US')} characters):`
+    : 'FULL CV TEXT (all pages):'
+  return { prompt: `${prompt}\n\n${header}\n${cv.text}`, note: cv.note }
+}
+
+// Scoring notes that are not the model's opinion (e.g. truncated CV text) are added to the summary and gaps
+function addNote(result: FitScoreResult, note: string | null): FitScoreResult {
+  if (!note) return result
+  return {
+    ...result,
+    fitSummary: `${result.fitSummary}${result.fitSummary ? ' ' : ''}(Note: ${note}.)`,
+    fitGaps: result.fitGaps.includes(note) ? result.fitGaps : [...result.fitGaps, note],
+  }
 }
 
 // Hash of everything that determines a score: the full prompt (candidate profile + position JD/requirements),
@@ -146,8 +189,9 @@ export async function getOrComputeFitScore(
   // cacheOnly: report whether a current score exists without spending an AI call
   if (opts.cacheOnly) return null
 
-  const raw = await callClaudeJSON<Record<string, unknown>>(prompt, 'SMART', SYSTEM_PROMPT, { temperature: 0 })
-  const result = normalizeResult(raw)
+  const full = await withCvText(prompt, candidate.cvDriveId)
+  const raw = await callClaudeJSON<Record<string, unknown>>(full.prompt, 'SMART', SYSTEM_PROMPT, { temperature: 0 })
+  const result = addNote(normalizeResult(raw), full.note)
 
   try {
     await db.fitScoreCache.create({
@@ -167,16 +211,18 @@ export async function getOrComputeFitScore(
 // the position shape). Returns the prompt and its inputs hash so callers can skip unchanged pairs.
 export type PositionLike = Omit<ScoringPosition, 'id'>
 
-export async function fitPromptAndHash(candidateId: string, target: PositionLike): Promise<{ prompt: string; inputsHash: string } | null> {
+export async function fitPromptAndHash(candidateId: string, target: PositionLike): Promise<{ prompt: string; inputsHash: string; cvDriveId: string | null } | null> {
   const candidate = await db.candidate.findUnique({ where: { id: candidateId } })
   if (!candidate) return null
   const prompt = buildFitPrompt(candidate, { ...target, id: '' })
-  return { prompt, inputsHash: fitInputsHash(prompt, candidate) }
+  return { prompt, inputsHash: fitInputsHash(prompt, candidate), cvDriveId: candidate.cvDriveId }
 }
 
-export async function runFitPrompt(prompt: string): Promise<FitScoreResult> {
-  const raw = await callClaudeJSON<Record<string, unknown>>(prompt, 'SMART', SYSTEM_PROMPT, { temperature: 0 })
-  return normalizeResult(raw)
+// Same as getOrComputeFitScore's AI call: the full CV text is appended to the prompt from fitPromptAndHash
+export async function runFitPrompt(built: { prompt: string; cvDriveId: string | null }): Promise<FitScoreResult> {
+  const full = await withCvText(built.prompt, built.cvDriveId)
+  const raw = await callClaudeJSON<Record<string, unknown>>(full.prompt, 'SMART', SYSTEM_PROMPT, { temperature: 0 })
+  return addNote(normalizeResult(raw), full.note)
 }
 
 async function numberSetting(key: string, fallback: number): Promise<number> {

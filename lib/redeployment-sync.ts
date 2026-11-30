@@ -257,7 +257,7 @@ export async function createCandidateFromProfile(
     cvDriveId = uploaded.fileId
     cvOriginalName = cvFile.name
     if (kind) {
-      try { parsed = await parseCvFromBuffer(buffer, kind) } catch (err) {
+      try { parsed = await parseCvFromBuffer(buffer, kind, `roster ${profile.rosterId}`) } catch (err) {
         console.error(`[redeployment] CV parse failed for roster ${profile.rosterId}:`, err instanceof Error ? err.message : err)
       }
     }

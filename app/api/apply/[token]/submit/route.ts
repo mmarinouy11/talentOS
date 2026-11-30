@@ -1,4 +1,5 @@
 import { db } from '@/lib/db'
+import { cvTextForParser } from '@/lib/cv-parser'
 import { fillCvExperienceFromDrive } from '@/lib/cv-experience'
 import { findCandidateMatches } from '@/lib/candidate-identity'
 import { normalizeLinkedinHandle } from '@/lib/linkedin'
@@ -108,7 +109,7 @@ export async function POST(
       .catch(() => null),
     cvText
       ? callClaudeJSON<ParsedCV>(
-          `Parse this CV and return the structured JSON:\n\n${cvText.slice(0, 8000)}`,
+          `Parse this CV and return the structured JSON:\n\n${cvTextForParser(cvText, 'direct application')}`,
           'FAST',
           CV_PARSE_SYSTEM
         ).catch(() => null)

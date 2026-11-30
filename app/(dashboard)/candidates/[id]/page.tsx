@@ -1,6 +1,7 @@
 import { auth } from '@/lib/auth'
 import { RedeployBadge, LwdChip } from '@/components/app/RedeployBadge'
 import { AvailabilityLabel } from '@/components/app/AvailabilityLabel'
+import { LinkedInExportWarning } from '@/components/app/LinkedInExportWarning'
 import { db } from '@/lib/db'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
@@ -86,6 +87,7 @@ export default async function CandidateDetailPage({
             {candidate.seniority && <SeniorityBadge seniority={candidate.seniority} />}
           </div>
           <p className="text-sm text-gray-500 mt-1">{candidate.email ?? <span className="text-gray-400">—</span>}</p>
+          {candidate.cvDriveId && <div className="mt-2"><LinkedInExportWarning candidateId={candidate.id} /></div>}
           {strongestRoles.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 mt-2" title={`From the fit scoring for ${latestScored!.position.title}`}>
               <span className="text-xs font-medium text-gray-500 uppercase tracking-wide mr-1">Strongest in:</span>

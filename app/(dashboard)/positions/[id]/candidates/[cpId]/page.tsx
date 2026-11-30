@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import { pickCandidatePositionInterview } from '@/lib/interview-display'
 import { RedeployBadge, LwdChip } from '@/components/app/RedeployBadge'
 import { AvailabilityLabel } from '@/components/app/AvailabilityLabel'
+import { LinkedInExportWarning } from '@/components/app/LinkedInExportWarning'
 import { db } from '@/lib/db'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
@@ -118,6 +119,7 @@ export default async function CandidateInPositionPage({
             <> · Available: <AvailabilityLabel value={candidate.startAvailability} updatedAt={candidate.availabilityUpdatedAt} /></>
           )}
         </p>
+        {candidate.cvDriveId && <div className="mt-2"><LinkedInExportWarning candidateId={candidate.id} /></div>}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[55%_45%] gap-4">

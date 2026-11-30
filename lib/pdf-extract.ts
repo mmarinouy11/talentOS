@@ -53,3 +53,23 @@ export async function extractPdfText(buffer: Buffer): Promise<string> {
     pdfParser.parseBuffer(buffer)
   })
 }
+
+// PDF document info (Author, Creator, Producer, Title…) plus the first page's text
+export async function readPdfMeta(buffer: Buffer): Promise<Record<string, unknown> & { text: string }> {
+  return new Promise((resolve, reject) => {
+    const pdfParser = new PDFParser()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    pdfParser.on('pdfParser_dataReady', (pdfData: any) => {
+      const info = (pdfData?.Meta ?? {}) as Record<string, unknown>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const first = (pdfData?.Pages?.[0]?.Texts ?? []).map((t: any) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const raw = t.R.map((r: any) => r.T).join('')
+        try { return decodeURIComponent(raw) } catch { return raw }
+      }).join(' ')
+      resolve({ ...info, text: String(first) })
+    })
+    pdfParser.on('pdfParser_dataError', reject)
+    pdfParser.parseBuffer(buffer)
+  })
+}
