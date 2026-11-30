@@ -92,13 +92,18 @@ export default async function RootPage() {
   // Signed-in users get the daily home screen inside the app shell; visitors keep the landing page
   if (isAuthenticated) {
     const user = session.user as { id?: string; role?: string }
-    const [data, bulkUploads] = await Promise.all([
+    const [allData, bulkUploads] = await Promise.all([
       getHomeData(),
       user.id ? getReadyBulkUploads(user.id, user.role === 'ADMIN') : Promise.resolve([]),
     ])
+    // Awaiting response: a recruiter sees their own candidates, ADMINs see everyone's
+    const data = user.role === 'ADMIN' ? allData : {
+      ...allData,
+      awaitingResponse: { ...allData.awaitingResponse, items: allData.awaitingResponse.items.filter((i) => i.recruiterId === user.id) },
+    }
     return (
       <DashboardShell>
-        <HomeScreen data={data} bulkUploads={bulkUploads} />
+        <HomeScreen data={data} bulkUploads={bulkUploads} showOwner={user.role === 'ADMIN'} />
       </DashboardShell>
     )
   }

@@ -7,9 +7,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Stage } from '@prisma/client'
+import { STAGE_CLOSE_REASONS, type StageCloseReason } from '@/lib/stage-reasons'
 
 const ACTIVE_STAGES: Stage[] = [
   'APPLIED',
+  'CONTACTED',
   'SCREENING',
   'TECHNICAL_INTERVIEW',
   'MANAGER_INTERVIEW',
@@ -19,6 +21,7 @@ const ACTIVE_STAGES: Stage[] = [
 
 const STAGE_LABELS: Record<Stage, string> = {
   APPLIED: 'Applied',
+  CONTACTED: 'Contacted',
   SCREENING: 'Screening',
   TECHNICAL_INTERVIEW: 'Technical Interview',
   MANAGER_INTERVIEW: 'Manager Interview',
@@ -45,9 +48,14 @@ export function MoveStageModal({ candidatePositionId, currentStage, onClose }: M
       : 'HIRED'
   )
   const [notes, setNotes] = useState('')
+  const [reason, setReason] = useState<StageCloseReason | ''>('')
   const [startDate, setStartDate] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  // Rejected / On Hold / Dropped: structured reason (No response / Not interested first, from Contacted)
+  const closing = selected === 'REJECTED' || selected === 'WITHDRAWN' || selected === 'DROPPED'
+  const offerReasons = closing && (currentStage === 'CONTACTED' || currentStage === 'APPLIED')
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -64,6 +72,7 @@ export function MoveStageModal({ candidatePositionId, currentStage, onClose }: M
       newStage: selected === 'DROPPED' ? 'WITHDRAWN' : selected,
       notes: notes || null,
       startDate: selected === 'HIRED' && startDate ? startDate : null,
+      reason: closing && reason ? reason : null,
     }
 
     const res = await fetch(`/api/candidate-positions/${candidatePositionId}/stage`, {
@@ -163,6 +172,20 @@ export function MoveStageModal({ candidatePositionId, currentStage, onClose }: M
                 onChange={(e) => setStartDate(e.target.value)}
               />
               <p className="text-xs text-gray-500 mt-1">When is this candidate expected to join?</p>
+            </div>
+          )}
+
+          {offerReasons && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Reason</p>
+              <div className="flex flex-wrap gap-2">
+                {[...STAGE_CLOSE_REASONS, { value: '' as const, label: 'Other' }].map((r) => (
+                  <button key={r.label} type="button" onClick={() => setReason(r.value)}
+                    className={`rounded-lg border px-3 py-1.5 text-sm ${reason === r.value ? 'border-[#8CF000] bg-[#8CF000]/10 text-[#2F2C29] font-medium' : 'border-gray-200 text-gray-700 hover:bg-[#F5F0EB]'}`}>
+                    {r.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 

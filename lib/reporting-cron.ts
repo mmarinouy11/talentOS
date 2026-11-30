@@ -16,6 +16,7 @@ const DAY_MAP: Record<number, string> = {
 
 const STAGE_LABELS: Record<Stage, string> = {
   APPLIED: 'Applied',
+  CONTACTED: 'Contacted',
   SCREENING: 'Screening',
   TECHNICAL_INTERVIEW: 'Technical Interview',
   MANAGER_INTERVIEW: 'Manager Interview',
@@ -33,7 +34,7 @@ const DECISION_LABELS: Record<InterviewDecision, string> = {
 }
 
 const STAGE_SEQUENCE: Stage[] = [
-  'APPLIED', 'SCREENING', 'TECHNICAL_INTERVIEW', 'MANAGER_INTERVIEW',
+  'APPLIED', 'CONTACTED', 'SCREENING', 'TECHNICAL_INTERVIEW', 'MANAGER_INTERVIEW',
   'CLIENT_INTERVIEW', 'OFFER', 'HIRED', 'REJECTED',
 ]
 

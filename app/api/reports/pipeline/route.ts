@@ -7,6 +7,7 @@ import type { Stage, SourceType, InterviewDecision } from '@prisma/client'
 
 const STAGE_LABELS: Record<Stage, string> = {
   APPLIED: 'Pipeline',
+  CONTACTED: 'Pipeline',
   SCREENING: 'Screening',
   TECHNICAL_INTERVIEW: 'Technical Interview',
   MANAGER_INTERVIEW: 'Manager Interview',
@@ -109,7 +110,8 @@ export async function GET(request: Request) {
 
       const stageCounts = new Map<Stage, { cpId: string; name: string; days: number }[]>()
       for (const cp of activeCPs) {
-        const s = cp.stage as Stage
+        // Contacted is counted inside Applied ("Pipeline")
+        const s = (cp.stage === 'CONTACTED' ? 'APPLIED' : cp.stage) as Stage
         if (!STAGE_ORDER.includes(s)) continue
         const entry = cp.stageHistory.slice().reverse().find((h) => h.toStage === s)
         const days = entry ? daysAgo(entry.movedAt) : daysAgo(cp.createdAt)

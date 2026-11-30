@@ -108,7 +108,9 @@ export async function getTimeInStage(positionId?: string): Promise<TimeInStageRe
   const stageDaysAccum = new Map<PipelineStage, number[]>()
   PIPELINE_STAGES.forEach((s) => stageDaysAccum.set(s, []))
 
-  for (const [, entries] of byCp) {
+  for (const [, all] of byCp) {
+    // Contacted is grouped with Applied: time in Contacted counts as time in Applied
+    const entries = all.filter((e) => e.toStage !== 'CONTACTED')
     for (let i = 0; i < entries.length - 1; i++) {
       const current = entries[i]
       const next = entries[i + 1]

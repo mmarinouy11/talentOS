@@ -25,7 +25,7 @@ export function pickRelevantInterview<T extends DisplayInterview>(interviews: T[
 // Terminal / APPLIED: a rejecting interview if any, else the relevant one of the furthest stage reached.
 export function pickCandidatePositionInterview<T extends DisplayInterview>(interviews: T[], cpStage: string, now: Date = new Date()): T | null {
   if (interviews.length === 0) return null
-  if (['APPLIED', 'REJECTED', 'WITHDRAWN', 'HIRED'].includes(cpStage)) {
+  if (['APPLIED', 'CONTACTED', 'REJECTED', 'WITHDRAWN', 'HIRED'].includes(cpStage)) {
     const rejected = interviews.find((i) => i.decision === 'REJECT' && i.status !== 'CANCELLED') ?? interviews.find((i) => i.decision === 'REJECT')
     if (rejected) return rejected
     const live = interviews.filter((i) => i.status !== 'CANCELLED')

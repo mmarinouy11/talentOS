@@ -2,6 +2,7 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { db } from '@/lib/db'
 import { elapsedBusinessDaysInTz } from '@/lib/business-days'
 import { getTimeInStage } from '@/lib/analytics'
+import { getContactedFollowupDays } from '@/lib/contacted-settings'
 import { isHiredCandidatePosition, isPositionFulfilled } from '@/lib/position-fulfillment'
 import {
   HOME_TIMEZONE, STALLED_AMBER_DAYS, STARTING_SOON_DAYS,
@@ -29,6 +30,8 @@ export interface StalledGroup extends PositionRef {
   candidates: StalledItem[]
 }
 export interface NewApplicationItem extends CandRef { source: 'VENDOR' | 'REFERRAL' | 'DIRECT'; daysSinceAdded: number }
+// Candidates in Contacted (waiting for the candidate's answer); overdue after CONTACTED_FOLLOWUP_DAYS business days
+export interface AwaitingResponseItem extends CandRef { recruiterId: string | null; ownerName: string | null; businessDays: number; overdue: boolean }
 export interface StartingSoonItem extends CandRef { startDate: string }
 export interface TodayInterview extends CandRef { interviewId: string; stage: string; scheduledAt: string; done: boolean; isPast: boolean }
 export interface SnapshotRow {
@@ -62,6 +65,7 @@ export interface HomeData {
   todayInterviews: TodayInterview[]
   snapshot: { client: string; positions: SnapshotRow[] }[]
   bottlenecks: BottleneckRow[]
+  awaitingResponse: { followupDays: number; items: AwaitingResponseItem[] }
 }
 
 export async function getHomeData(now = new Date()): Promise<HomeData> {
@@ -71,7 +75,7 @@ export async function getHomeData(now = new Date()): Promise<HomeData> {
   const tomorrowStart = new Date(todayStart.getTime() + DAY_MS)
   const soonEnd = new Date(todayStart.getTime() + (STARTING_SOON_DAYS + 1) * DAY_MS)
 
-  const [positions, hiredSoon, timeInStage] = await Promise.all([
+  const [positions, hiredSoon, timeInStage, followupDays] = await Promise.all([
     db.position.findMany({
       where: { deletedAt: null, type: 'REQUISITION', status: 'OPEN' },
       select: {
@@ -79,7 +83,7 @@ export async function getHomeData(now = new Date()): Promise<HomeData> {
         candidatePositions: {
           where: { candidate: { deletedAt: null } },
           select: {
-            id: true, stage: true, status: true, stageEnteredAt: true, createdAt: true,
+            id: true, stage: true, status: true, stageEnteredAt: true, createdAt: true, recruiterId: true,
             candidate: { select: { firstName: true, lastName: true, sourcedByType: true } },
             recruiter: { select: { name: true } },
             stageHistory: { orderBy: { movedAt: 'desc' }, take: 1, select: { movedAt: true } },
@@ -108,12 +112,14 @@ export async function getHomeData(now = new Date()): Promise<HomeData> {
       orderBy: { startDate: 'asc' },
     }),
     getTimeInStage(),
+    getContactedFollowupDays(),
   ])
 
   const waitingInternal: WaitingItem[] = []
   const waitingClient: WaitingItem[] = []
   const stalled: StalledItem[] = []
   const newApplications: NewApplicationItem[] = []
+  const awaiting: AwaitingResponseItem[] = []
   const todayInterviews: TodayInterview[] = []
   const snapshotRows: SnapshotRow[] = []
   const bottleneckDays = new Map<string, number[]>(BOTTLENECK_STAGES.map((s) => [s, []]))
@@ -148,9 +154,16 @@ export async function getHomeData(now = new Date()): Promise<HomeData> {
 
       if (cp.status !== 'ACTIVE') continue
       activeCandidates++
-      if ((SNAPSHOT_STAGES as readonly string[]).includes(cp.stage)) stageCounts[cp.stage as keyof typeof stageCounts]++
+      // Contacted is counted with Applied ("Pipeline") in the snapshot
+      const snapStage = cp.stage === 'CONTACTED' ? 'APPLIED' : cp.stage
+      if ((SNAPSHOT_STAGES as readonly string[]).includes(snapStage)) stageCounts[snapStage as keyof typeof stageCounts]++
       if (fulfilled) continue
-      if (cp.stage === 'APPLIED') {
+      if (cp.stage === 'CONTACTED') {
+        const enteredAt = cp.stageHistory[0]?.movedAt ?? cp.stageEnteredAt
+        const bd = elapsedBusinessDaysInTz(enteredAt, now, HOME_TIMEZONE)
+        awaiting.push({ ...ref, recruiterId: cp.recruiterId, ownerName: cp.recruiter.name?.trim().split(/\s+/)[0] ?? null, businessDays: bd, overdue: bd >= followupDays })
+      }
+      if (cp.stage === 'APPLIED' || cp.stage === 'CONTACTED') {
         const age = Math.max(0, Math.floor((now.getTime() - cp.createdAt.getTime()) / DAY_MS))
         pipeAgeDays = Math.max(pipeAgeDays ?? 0, age)
       }
@@ -179,7 +192,8 @@ export async function getHomeData(now = new Date()): Promise<HomeData> {
 
       // (b) Stalled: past Pipeline, long in stage, nothing scheduled ahead, not already waiting for a decision
       const hasFutureInterview = cp.interviews.some((iv) => iv.scheduledAt && iv.scheduledAt > now)
-      if (cp.stage !== 'APPLIED' && !waitingForThisCp && daysInStage >= STALLED_AMBER_DAYS && !hasFutureInterview) {
+      // Contacted has its own "Awaiting response" list
+      if (cp.stage !== 'APPLIED' && cp.stage !== 'CONTACTED' && !waitingForThisCp && daysInStage >= STALLED_AMBER_DAYS && !hasFutureInterview) {
         stalled.push({ ...ref, stage: cp.stage, daysInStage })
       }
 
@@ -218,6 +232,7 @@ export async function getHomeData(now = new Date()): Promise<HomeData> {
       candidates: items,
     }
   }).sort((a, b) => b.oldestDays - a.oldestDays)
+  awaiting.sort((a, b) => b.businessDays - a.businessDays)
   newApplications.sort((a, b) => b.daysSinceAdded - a.daysSinceAdded)
   todayInterviews.sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))
 
@@ -259,5 +274,6 @@ export async function getHomeData(now = new Date()): Promise<HomeData> {
     todayInterviews,
     snapshot: [...byClient.entries()].map(([client, rows]) => ({ client, positions: rows })),
     bottlenecks,
+    awaitingResponse: { followupDays, items: awaiting },
   }
 }

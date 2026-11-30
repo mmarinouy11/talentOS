@@ -11,6 +11,7 @@ const STAGE_SEQUENCE: Stage[] = [
 
 const STAGE_LABELS: Record<Stage, string> = {
   APPLIED: 'Pipeline',
+  CONTACTED: 'Pipeline',
   SCREENING: 'Screening',
   TECHNICAL_INTERVIEW: 'Technical Interview',
   MANAGER_INTERVIEW: 'Manager Interview',
@@ -129,9 +130,12 @@ export async function GET(request: Request) {
 
       // Stage counts (active only, relevant stages)
       const stageCounts: Partial<Record<string, number>> = {}
+      // Contacted is grouped with Applied in Account Status
+      const groupStage = (st: string) => (st === 'CONTACTED' ? 'APPLIED' : st)
       for (const cp of activeCPs) {
-        if (DASH_STAGES.includes(cp.stage as Stage)) {
-          stageCounts[cp.stage] = (stageCounts[cp.stage] ?? 0) + 1
+        const g = groupStage(cp.stage)
+        if (DASH_STAGES.includes(g as Stage)) {
+          stageCounts[g] = (stageCounts[g] ?? 0) + 1
         }
       }
 
@@ -149,7 +153,7 @@ export async function GET(request: Request) {
           stage: s,
           label: STAGE_LABELS[s],
           candidates: activeCPs
-            .filter((cp) => cp.stage === s)
+            .filter((cp) => groupStage(cp.stage) === s)
             .map((cp) => {
               const entry = cp.stageHistory.find((h) => h.toStage === cp.stage)
               // Pick the soonest upcoming SCHEDULED interview for this candidate
@@ -278,10 +282,11 @@ export async function GET(request: Request) {
       return { stage, label: STAGE_LABELS[stage], avgDays: days.length > 0 ? round1(days.reduce((a, b) => a + b, 0) / days.length) : null, sampleSize: days.length }
     })
 
-    // Time in stage
+    // Time in stage (Contacted counted as Applied)
     const tisAccum = new Map<Stage, number[]>()
     ANALYTICS_STAGES.forEach((s) => tisAccum.set(s, []))
-    for (const [, entries] of byCp) {
+    for (const [, all] of byCp) {
+      const entries = all.filter((e) => e.toStage !== 'CONTACTED')
       for (let i = 0; i < entries.length - 1; i++) {
         const stage = entries[i].toStage as Stage
         if (tisAccum.has(stage)) {
@@ -449,9 +454,10 @@ export async function GET(request: Request) {
 
     const byStage = new Map<Stage, typeof allCPs>()
     for (const cp of activeCPs) {
-      const arr = byStage.get(cp.stage) ?? []
+      const g: Stage = cp.stage === 'CONTACTED' ? 'APPLIED' : cp.stage
+      const arr = byStage.get(g) ?? []
       arr.push(cp)
-      byStage.set(cp.stage, arr)
+      byStage.set(g, arr)
     }
     const pipeline = [...STAGE_SEQUENCE].reverse()
       .filter((s) => s !== 'REJECTED' && s !== 'WITHDRAWN' && byStage.has(s))

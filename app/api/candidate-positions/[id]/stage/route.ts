@@ -3,11 +3,13 @@ import { markRedeploymentHire } from '@/lib/redeployment-hire'
 import { db } from '@/lib/db'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
+import { STAGE_CLOSE_REASON_VALUES } from '@/lib/stage-reasons'
 
 const schema = z.object({
-  newStage: z.enum(['APPLIED', 'SCREENING', 'TECHNICAL_INTERVIEW', 'MANAGER_INTERVIEW', 'CLIENT_INTERVIEW', 'OFFER', 'HIRED', 'REJECTED', 'WITHDRAWN']),
+  newStage: z.enum(['APPLIED', 'CONTACTED', 'SCREENING', 'TECHNICAL_INTERVIEW', 'MANAGER_INTERVIEW', 'CLIENT_INTERVIEW', 'OFFER', 'HIRED', 'REJECTED', 'WITHDRAWN']),
   notes: z.string().optional().nullable(),
   startDate: z.string().optional().nullable(),
+  reason: z.enum(STAGE_CLOSE_REASON_VALUES).optional().nullable(),
 })
 
 export async function PATCH(
@@ -28,7 +30,7 @@ export async function PATCH(
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { newStage, notes, startDate } = parsed.data
+  const { newStage, notes, startDate, reason } = parsed.data
   const userId = (session.user as { id?: string }).id!
 
   const statusUpdate =
@@ -57,6 +59,8 @@ export async function PATCH(
       toStage: newStage,
       movedById: userId,
       notes,
+      // Structured close reason only for Rejected / On Hold moves
+      reason: reason && (newStage === 'REJECTED' || newStage === 'WITHDRAWN') ? reason : null,
     },
   })
 

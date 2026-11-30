@@ -2,6 +2,7 @@ import type { Stage } from '@prisma/client'
 
 const config: Record<Stage, { label: string; className: string }> = {
   APPLIED: { label: 'Applied', className: 'bg-gray-100 text-gray-600' },
+  CONTACTED: { label: 'Contacted', className: 'bg-[#F5F0EB] text-[#2F2C29] ring-1 ring-inset ring-[#2F2C29]/20' },
   SCREENING: { label: 'Screening', className: 'bg-blue-100 text-blue-700' },
   TECHNICAL_INTERVIEW: { label: 'Technical', className: 'bg-purple-100 text-purple-700' },
   MANAGER_INTERVIEW: { label: 'Manager Interview', className: 'bg-indigo-100 text-indigo-700' },

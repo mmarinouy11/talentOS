@@ -47,7 +47,7 @@ export function retryPortalScoring(candidatePositionId: string, opts: { threshol
 
 async function rejectBelowMinimum(candidatePositionId: string, score: number, threshold: number) {
   const cp = await db.candidatePosition.findUnique({ where: { id: candidatePositionId }, select: { stage: true, status: true, position: { select: { recruiterId: true } } } })
-  if (!cp || cp.status !== 'ACTIVE' || cp.stage !== 'APPLIED') return // a recruiter already moved it: leave it
+  if (!cp || cp.status !== 'ACTIVE' || (cp.stage !== 'APPLIED' && cp.stage !== 'CONTACTED')) return // a recruiter already moved it: leave it
   await db.$transaction([
     db.candidatePosition.update({ where: { id: candidatePositionId }, data: { stage: 'REJECTED', status: 'REJECTED', stageEnteredAt: new Date() } }),
     db.stageHistory.create({
