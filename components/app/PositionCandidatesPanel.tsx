@@ -209,6 +209,8 @@ interface CandidatePosition {
   stage: Stage
   status: CandidateStatus
   fitScore: number | null
+  // 'pending' / 'unavailable' are shown instead of a number (never as 0)
+  fitScoreState?: 'scored' | 'pending' | 'unavailable' | 'unscored'
   createdAt: string
   recruiterName?: string | null
   latestInterviewStatus?: string | null
@@ -454,6 +456,8 @@ export function PositionCandidatesPanel({ positionId, positionTitle = '', positi
       return <span className={`font-medium ${scoreColor(score)}`}>{Math.round(score)}</span>
     }
     if (scoringIds.has(cp.id)) return <Spinner />
+    if (cp.fitScoreState === 'pending') return <span className="text-xs font-medium text-amber-600" title="Scoring failed at submission; retrying in the background">Pending score</span>
+    if (cp.fitScoreState === 'unavailable') return <span className="text-xs text-gray-500" title="Open the candidate and use Re-score">Score unavailable</span>
     if (cp.fitScore != null) {
       return <span className={`font-medium ${scoreColor(cp.fitScore)}`}>{Math.round(cp.fitScore)}</span>
     }

@@ -15,7 +15,11 @@ export async function POST(
   const exists = await db.candidatePosition.findFirst({ where: { id } })
   if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-  await scoreCandidateForPosition(id)
+  const outcome = await scoreCandidateForPosition(id)
+  if (!outcome.ok) {
+    // Nothing stored: the previous score (or "Score unavailable") stays as it was
+    return NextResponse.json({ error: `Score unavailable: ${outcome.reason}. Try Re-score again.` }, { status: 502 })
+  }
 
   const updated = await db.candidatePosition.findFirst({ where: { id } })
   return NextResponse.json(updated)

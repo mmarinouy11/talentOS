@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
+import { fitScoreState } from '@/lib/fit-score-display'
 
 interface FitScoreCardProps {
   candidatePositionId: string
@@ -83,6 +84,7 @@ export function FitScoreCard({
   const [loading, setLoading] = useState(false)
   const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState('')
+  const [scoreError, setScoreError] = useState('')
 
   // Same recruiter; the candidate-positions API triggers the full fit scoring for the new position
   async function addToSuggested() {
@@ -105,20 +107,38 @@ export function FitScoreCard({
   }
 
   async function score() {
-    setLoading(true)
-    await fetch(`/api/candidate-positions/${candidatePositionId}/score`, { method: 'POST' })
-    setLoading(false)
-    router.refresh()
+    setLoading(true); setScoreError('')
+    try {
+      const res = await fetch(`/api/candidate-positions/${candidatePositionId}/score`, { method: 'POST' })
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}))
+        setScoreError(typeof d.error === 'string' ? d.error : 'Score unavailable. Try again.')
+      }
+    } catch {
+      setScoreError('Score unavailable: connection error. Try again.')
+    } finally {
+      setLoading(false)
+      router.refresh()
+    }
   }
 
-  if (fitScore === null) {
+  const state = fitScoreState({ fitScore, fitSummary, technicalFitScore, seniorityFitScore, domainFitScore, communicationFitScore })
+  if (state !== 'scored' || fitScore === null) {
+    const text = state === 'pending'
+      ? 'Pending score — scoring failed when this was submitted and is being retried in the background.'
+      : state === 'unavailable'
+        ? (fitSummary && fitScore == null ? fitSummary : 'Score unavailable — the last scoring returned no usable overall score.')
+        : 'Score this candidate against the position requirements using AI.'
     return (
       <div className="bg-white rounded-xl border border-gray-200 p-5">
         <h2 className="text-sm font-medium text-gray-900 mb-2">Fit Score</h2>
-        <p className="text-sm text-gray-500 mb-4">Score this candidate against the position requirements using AI.</p>
+        {state === 'unavailable' && <p className="text-lg font-semibold text-gray-500 mb-1">Score unavailable</p>}
+        {state === 'pending' && <p className="text-lg font-semibold text-amber-600 mb-1">Pending score</p>}
+        <p className="text-sm text-gray-500 mb-4">{text}</p>
         <Button size="sm" onClick={score} disabled={loading}>
-          {loading ? 'Scoring…' : 'Score Candidate'}
+          {loading ? 'Scoring…' : state === 'unscored' ? 'Score Candidate' : 'Re-score'}
         </Button>
+        {scoreError && <p className="mt-2 text-sm text-red-600">{scoreError}</p>}
       </div>
     )
   }

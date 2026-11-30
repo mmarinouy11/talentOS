@@ -1,4 +1,6 @@
 import { auth } from '@/lib/auth'
+import { fitScoreState } from '@/lib/fit-score-display'
+import { overallFromDimensions } from '@/lib/fit-scorer'
 import { db } from '@/lib/db'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -77,6 +79,14 @@ export async function POST(
    // Original candidate-positions are left untouched; interviews and prior history stay there.
    // createdAt/stageEnteredAt are preserved so aging and sourcing metrics don't treat them as new.
    for (const cp of carried) {
+     // Never copy a 0 / failed overall: recompute it from the four stored dimensions, else leave it unscored
+     const state = fitScoreState(cp)
+     const dims = [cp.technicalFitScore, cp.seniorityFitScore, cp.domainFitScore, cp.communicationFitScore]
+     const canRecompute = state === 'unavailable' && cp.fitScore === 0 && dims.every((d) => d != null)
+     const copyScore = state === 'scored' || canRecompute
+     const overall = state === 'scored' ? cp.fitScore
+       : canRecompute ? overallFromDimensions({ technical: cp.technicalFitScore!, seniority: cp.seniorityFitScore!, domain: cp.domainFitScore!, communication: cp.communicationFitScore! })
+         : null
      await tx.candidatePosition.create({
        data: {
          candidateId: cp.candidateId,
@@ -86,15 +96,16 @@ export async function POST(
          status: 'ACTIVE',
          stageEnteredAt: cp.stageEnteredAt,
          createdAt: cp.createdAt,
-         fitScore: cp.fitScore,
-         technicalFitScore: cp.technicalFitScore,
-         seniorityFitScore: cp.seniorityFitScore,
-         domainFitScore: cp.domainFitScore,
-         communicationFitScore: cp.communicationFitScore,
-         fitSummary: cp.fitSummary,
-         fitStrengths: cp.fitStrengths,
-         fitGaps: cp.fitGaps,
-         fitScoredAt: cp.fitScoredAt,
+         fitScore: overall,
+         technicalFitScore: copyScore ? cp.technicalFitScore : null,
+         seniorityFitScore: copyScore ? cp.seniorityFitScore : null,
+         domainFitScore: copyScore ? cp.domainFitScore : null,
+         communicationFitScore: copyScore ? cp.communicationFitScore : null,
+         fitSummary: copyScore ? cp.fitSummary : null,
+         fitStrengths: copyScore ? cp.fitStrengths : [],
+         fitGaps: copyScore ? cp.fitGaps : [],
+         fitScoredAt: copyScore ? cp.fitScoredAt : null,
+         fitPromptVersion: copyScore ? cp.fitPromptVersion : null,
          notes: cp.notes ? `${carryNote}\n\n${cp.notes}` : carryNote,
          stageHistory: {
            create: {
