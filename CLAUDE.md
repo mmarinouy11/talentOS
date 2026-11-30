@@ -225,6 +225,11 @@ Import from `lib/anthropic.ts`:
 - Targets (`lib/recruiter-targets.ts`, `getRecruiterTargets()`, seeded never overwritten, /settings group "Recruiter targets"): RECRUITER_QUALIFIED_TARGET 30, RECRUITER_FIRST_SUBMISSION_DAYS 3, RECRUITER_SHORTLIST_COUNT 3, RECRUITER_SHORTLIST_DAYS 5, RECRUITER_TECH_QUALITY_MIN 60, RECRUITER_CLOSURES_TARGET 3 (capped by open headcount; low demand below it), RECRUITER_CLOSURES_STRETCH 4, weights RECRUITER_WEIGHT_QUALIFIED 25 / _TIME_TO_SUBMISSION 25 / _TECH_QUALITY 20 / _CLOSURES 30 saved together via `PATCH /api/settings/recruiter-weights` (must sum 100; single-key PATCH rejected). Report headers, cells, tooltips and achievement all use them (`TargetsCtx` on the page)
 - Weekly email `lib/recruiter-weekly-email.ts`: Fridays 17:00 America/Montevideo (`lib/recruiter-weekly-cron.ts`, instrumentation.ts), RECRUITER_WEEKLY_EMAIL_ENABLED (default true). One email per active RECRUITER with month-to-date activity (`hasMonthActivity`: qualified / candidates added / interviews / closures), else skipped and logged; To = that recruiter, BCC = active ADMINs (`trySendEmailViaSystemGmail` `bcc`). Own row only: achievement, metrics vs target / pace / status / weight, first submission pending or late, qualified this week, closures (Redeploy ×W); links only to TalentOS home. Result per recruiter in RECRUITER_WEEKLY_LAST_SEND (hidden). "How this is calculated" notes from `recruiterCalculationNotes()` (`lib/recruiter-calculation-notes.ts`), shared by the email footer and the report legend. Report page `WeeklyEmailTools`: Preview email (`GET …/recruiter-performance/email-preview?recruiterId=`), Send preview to me (`POST …/email-preview/send`, only to the admin, no BCC), Last weekly send line
 
+## Training
+
+- /training (every logged-in user; sidebar bottom "Training" with a book icon): `TrainingView` (search, index Start here / Pages / Process / Automatic, URL hash per section, "More on … →" links). ALL content in `lib/training-content.ts`; the Recruiter targets section is generated from `recruiterCalculationNotes()` with current settings
+- RULE: Whenever a user-facing feature changes, update lib/training-content.ts in the same commit.
+
 ## Backlog
 
 - Automatic interview scheduling confirmation: currently moving an Interview to

@@ -6,6 +6,8 @@ import type { Role } from '@prisma/client'
 import { SidebarNav } from '@/components/app/SidebarNav'
 import { SidebarLogout } from '@/components/app/SidebarLogout'
 import { GmailReminderBanner } from '@/components/app/GmailReminderBanner'
+import Link from 'next/link'
+import { BookOpen } from 'lucide-react'
 
 const navItems = [
   { href: '/', label: 'Home' },
@@ -60,6 +62,13 @@ export async function DashboardShell({
         </div>
 
         <SidebarNav items={items} />
+
+        {/* Training: every logged-in user */}
+        <div className="px-2 pb-2">
+          <Link href="/training" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#6E6A65] hover:bg-white/50 hover:text-[#000000] transition-colors">
+            <BookOpen size={15} aria-hidden /> Training
+          </Link>
+        </div>
 
         <div className="px-4 py-4 border-t border-[#DADADA] min-w-0">
           <p className="text-sm font-medium text-[#000000] truncate">
