@@ -203,7 +203,7 @@ export async function processBulkItem(itemId: string): Promise<void> {
     const kind = fileKind(item.fileName)
     if (!kind) throw new BulkItemError('Only PDF and DOCX files are supported', true)
     const buffer = await downloadFileFromDrive(item.driveFileId)
-    const snap = toSnapshot(await parseCvFromBuffer(buffer, kind))
+    const snap = toSnapshot(await parseCvFromBuffer(buffer, kind, `bulk upload item ${item.id}`))
     if (!snap.firstName) throw new BulkItemError('Could not read a name from this CV', true)
 
     await resolveItem(item, snap)

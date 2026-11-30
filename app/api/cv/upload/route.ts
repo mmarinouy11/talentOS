@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { cvTextForParser } from '@/lib/cv-parser'
 import { auth } from '@/lib/auth'
 import { uploadFileToDrive } from '@/lib/google'
 import { callClaudeJSON, getAnthropic, MODELS, anthropicErrorResponse } from '@/lib/anthropic'
@@ -165,7 +166,7 @@ export async function POST(request: Request) {
 
     // Text path
     const parsed = await callClaudeJSON<ParsedCV>(
-      `Parse this CV and return the structured JSON:\n\n${text.slice(0, 8000)}`,
+      `Parse this CV and return the structured JSON:\n\n${cvTextForParser(text, 'CV upload')}`,
       'FAST',
       SYSTEM_PROMPT
     )

@@ -49,3 +49,10 @@ export async function getRedeploymentHireWeight(): Promise<number> {
   const n = Number(row.value)
   return Number.isFinite(n) && n >= 0 ? n : REDEPLOYMENT_HIRE_WEIGHT_DEFAULT
 }
+
+// Recruiter Performance Closures target / stretch per month (now part of lib/recruiter-targets)
+export async function getRecruiterClosuresTargets(): Promise<{ target: number; stretch: number }> {
+  const { getRecruiterTargets } = await import('./recruiter-targets')
+  const t = await getRecruiterTargets()
+  return { target: t.closuresTarget, stretch: t.closuresStretch }
+}

@@ -5,6 +5,10 @@ import { getAssignablePositionsForCandidates } from './assignable-positions'
 import { getGlobalOpportunitySettings } from './global-opportunity-settings'
 
 const CONCURRENCY = 3
+// Pairs that already have a score but whose inputs changed (e.g. FIT_PROMPT_VERSION bump) are re-scored gradually:
+// at most this many per run, the rest deferred to a follow-up run. New pairs are always scored.
+const MAX_RESCORES_PER_RUN = 30
+const FOLLOW_UP_MS = 15 * 60_000
 
 export interface OpportunityGroup {
   groupKey: string
@@ -96,7 +100,7 @@ export async function getExcludedTargets(): Promise<{ groupKeys: Set<string>; po
   }
 }
 
-export interface MatchingSummary { people: number; groups: number; positions: number; pairs: number; scored: number; unchanged: number; failed: number }
+export interface MatchingSummary { people: number; groups: number; positions: number; pairs: number; scored: number; rescored: number; deferred: number; unchanged: number; failed: number }
 
 const g = globalThis as unknown as { __redeploymentMatching?: { running: boolean; again: boolean } }
 const state = (g.__redeploymentMatching ??= { running: false, again: false })
@@ -117,6 +121,13 @@ export async function runRedeploymentMatching(): Promise<MatchingSummary | null>
   }
 }
 
+// Budget for re-scoring pairs that already have a score (counted in summary.rescored; over budget → deferred)
+function takeRescore(summary: MatchingSummary): boolean {
+  if (summary.rescored >= MAX_RESCORES_PER_RUN) { summary.deferred++; return false }
+  summary.rescored++
+  return true
+}
+
 async function match(): Promise<MatchingSummary> {
   const settings = await getGlobalOpportunitySettings()
   const [profiles, allGroups] = await Promise.all([
@@ -129,9 +140,9 @@ async function match(): Promise<MatchingSummary> {
   ])
   const excluded = await getExcludedTargets()
   const groups = allGroups.filter((g) => !excluded.groupKeys.has(g.groupKey))
-  const summary: MatchingSummary = { people: profiles.length, groups: groups.length, positions: 0, pairs: 0, scored: 0, unchanged: 0, failed: 0 }
+  const summary: MatchingSummary = { people: profiles.length, groups: groups.length, positions: 0, pairs: 0, scored: 0, rescored: 0, deferred: 0, unchanged: 0, failed: 0 }
   await matchTalentOsPositions(profiles, settings.topN, summary, excluded.positionIds)
-  if (groups.length === 0) return summary
+  if (groups.length === 0) { finishRun(summary); return summary }
 
   const pairs: { profileId: string; candidateId: string; group: OpportunityGroup }[] = []
   for (const p of profiles) {
@@ -156,7 +167,8 @@ async function match(): Promise<MatchingSummary> {
           select: { inputsHash: true },
         })
         if (existing?.inputsHash === built.inputsHash) { summary.unchanged++; continue }
-        const r = await runFitPrompt(built.prompt)
+        if (existing && !takeRescore(summary)) continue
+        const r = await runFitPrompt(built)
         const scoreData = {
           score: Math.max(0, Math.min(100, Math.round(r.fitScore))),
           rationale: r.fitSummary,
@@ -171,7 +183,7 @@ async function match(): Promise<MatchingSummary> {
           create: { redeploymentProfileId: pair.profileId, groupKey: pair.group.groupKey, ...scoreData },
           update: scoreData,
         })
-        summary.scored++
+        if (!existing) summary.scored++
       } catch (err) {
         // Left unscored; retried on the next run
         summary.failed++
@@ -179,8 +191,24 @@ async function match(): Promise<MatchingSummary> {
       }
     }
   }))
-  console.log('[redeployment-matching] Done', JSON.stringify(summary))
+  finishRun(summary)
   return summary
+}
+
+// Logs the run; when re-scores were deferred, schedules a follow-up run so they finish gradually
+function finishRun(summary: MatchingSummary) {
+  console.log(`[redeployment-matching] Done: re-scored ${summary.rescored} changed pair(s)${summary.deferred > 0 ? `, ${summary.deferred} deferred to the next run` : ''}`, JSON.stringify(summary))
+  if (summary.deferred > 0) scheduleFollowUp()
+}
+
+const followUp = globalThis as unknown as { __redeploymentMatchFollowUp?: ReturnType<typeof setTimeout> }
+function scheduleFollowUp() {
+  if (followUp.__redeploymentMatchFollowUp) return
+  followUp.__redeploymentMatchFollowUp = setTimeout(() => {
+    followUp.__redeploymentMatchFollowUp = undefined
+    console.log('[redeployment-matching] Follow-up run (deferred re-scores)')
+    runRedeploymentMatching().catch((err) => console.error('[redeployment-matching] Follow-up run failed:', err instanceof Error ? err.message : err))
+  }, FOLLOW_UP_MS)
 }
 
 type PoolProfile = { id: string; candidateId: string | null; primarySkill: string | null; subSkill: string | null; lastJobTitle: string | null; candidate: { skills: string[] } | null }
@@ -226,6 +254,7 @@ async function matchTalentOsPositions(profiles: PoolProfile[], topN: number, sum
           select: { inputsHash: true },
         })
         if (existing?.inputsHash === built.inputsHash) { summary.unchanged++; continue }
+        if (existing && !takeRescore(summary)) continue
         const r = await getOrComputeFitScore(pair.candidateId, pair.positionId)
         if (!r) continue
         const scoreData = {
@@ -241,7 +270,7 @@ async function matchTalentOsPositions(profiles: PoolProfile[], topN: number, sum
           create: { redeploymentProfileId: pair.profileId, targetType: 'TALENTOS_POSITION', positionId: pair.positionId, ...scoreData },
           update: scoreData,
         })
-        summary.scored++
+        if (!existing) summary.scored++
       } catch (err) {
         summary.failed++
         console.error(`[redeployment-matching] Pair ${pair.profileId}/position ${pair.positionId} failed:`, err instanceof Error ? err.message : err)

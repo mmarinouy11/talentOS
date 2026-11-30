@@ -1,6 +1,8 @@
 'use client'
 
-import { Fragment, useState, useEffect, useCallback, useMemo, type ReactNode } from 'react'
+import { Fragment, useState, useEffect, useCallback, useMemo, createContext, useContext, type ReactNode } from 'react'
+import type { RecruiterTargets } from '@/lib/recruiter-targets'
+import { recruiterCalculationNotes } from '@/lib/recruiter-calculation-notes'
 import { RedeployBadge } from '@/components/app/RedeployBadge'
 import Link from 'next/link'
 import { ProactiveBadge } from '@/components/app/ProactiveBadge'
@@ -56,7 +58,21 @@ interface ReportData {
   month: string
   isCurrentMonth: boolean
   metrics: RecruiterKPI[]
+  targets: RecruiterTargets
+  redeployWeight: number
 }
+
+// Targets come from SystemSettings via the report API (Settings → Recruiter targets)
+const DEFAULT_TARGETS: RecruiterTargets = {
+  qualified: 30, firstSubmissionDays: 3, shortlistCount: 3, shortlistDays: 5, techQualityMin: 60,
+  closuresTarget: 3, closuresStretch: 4, weights: { qualified: 25, sla: 25, tech: 20, closures: 30 },
+}
+const TargetsCtx = createContext<RecruiterTargets>(DEFAULT_TARGETS)
+const useTargets = () => useContext(TargetsCtx)
+const slaLabels = (t: RecruiterTargets) => ({
+  first: `1st submission in ${t.firstSubmissionDays}bd`,
+  shortlist: `${t.shortlistCount} shortlisted in ${t.shortlistDays}bd`,
+})
 
 type Status = 'met' | 'near' | 'below' | 'na'
 
@@ -167,8 +183,6 @@ function MiniBarChart({ data, month }: { data: Record<string, number>; month: st
 const th = 'px-3 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide whitespace-nowrap'
 const hdrEdge = 'border-b-[2px] border-b-[#8CF000]'
 
-const FIRST_SLA_LABEL = '1st submission in 3bd'
-const SHORTLIST_SLA_LABEL = '3 shortlisted in 5bd'
 
 const dTh = 'px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wide whitespace-nowrap'
 const dTd = 'px-3 py-2 align-middle'
@@ -216,6 +230,7 @@ function ResultBadge({ result }: { result: 'Passed' | 'Failed' }) {
 }
 
 function DrillDown({ r }: { r: RecruiterKPI }) {
+  const { first: FIRST_SLA_LABEL, shortlist: SHORTLIST_SLA_LABEL } = slaLabels(useTargets())
   const d = r.drillDown
   const assigned = d.positions.filter((p) => !p.activityOnly).sort(byDateDesc((p) => p.kickoff))
   const activityOnly = d.positions.filter((p) => p.activityOnly).sort((a, b) =>
@@ -336,6 +351,70 @@ function DrillDown({ r }: { r: RecruiterKPI }) {
   )
 }
 
+type WeeklyResult = { recruiterId: string; name: string; outcome: 'sent' | 'skipped' | 'failed'; reason?: string }
+type WeeklySend = { at: string; outcome: 'sent' | 'disabled' | 'error'; detail?: string; results: WeeklyResult[] }
+
+// ADMIN: weekly recruiter email — preview for a recruiter, send that preview to me, last Friday send result
+function WeeklyEmailTools({ recruiters }: { recruiters: { id: string; name: string }[] }) {
+  const [recruiterId, setRecruiterId] = useState(recruiters[0]?.id ?? '')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [last, setLast] = useState<WeeklySend | null | undefined>(undefined)
+  const [showResults, setShowResults] = useState(false)
+  useEffect(() => {
+    fetch('/api/reports/recruiter-performance/email-preview').then((r) => r.json()).then((d) => setLast(d.lastSend ?? null)).catch(() => setLast(null))
+  }, [])
+  async function sendToMe() {
+    if (!recruiterId) return
+    setBusy(true); setMsg(null)
+    try {
+      const res = await fetch('/api/reports/recruiter-performance/email-preview/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recruiterId }) })
+      const d = await res.json().catch(() => ({}))
+      setMsg(res.ok ? { ok: true, text: `Preview sent to ${d.sentTo}` } : { ok: false, text: d.error ?? 'Not sent' })
+    } catch {
+      setMsg({ ok: false, text: 'Not sent: connection error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const when = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/Montevideo', dateStyle: 'medium', timeStyle: 'short' })
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 space-y-2">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium text-gray-700">Weekly recruiter email</span>
+        <span className="text-xs text-gray-500">Fridays 17:00 · each recruiter gets only their own results · ADMINs in BCC</span>
+        <select value={recruiterId} onChange={(e) => setRecruiterId(e.target.value)} className="ml-auto rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm" aria-label="Recruiter">
+          {recruiters.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </select>
+        <a href={`/api/reports/recruiter-performance/email-preview?recruiterId=${encodeURIComponent(recruiterId)}`} target="_blank" rel="noopener noreferrer"
+          className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-[#F5F0EB]">Preview email</a>
+        <button type="button" onClick={sendToMe} disabled={busy || !recruiterId} className="rounded-lg bg-[#2F2C29] px-3 py-1.5 text-sm font-medium text-[#8CF000] disabled:opacity-50">
+          {busy ? 'Sending…' : 'Send preview to me'}
+        </button>
+      </div>
+      {msg && <p className={`text-xs ${msg.ok ? 'text-[#2F2C29]' : 'text-red-600'}`}>{msg.text}</p>}
+      <p className="text-xs text-gray-500">
+        Last weekly send:{' '}
+        {last === undefined ? 'loading…' : last === null ? 'not run yet' : (
+          <>
+            {when(last.at)} · {last.outcome === 'disabled' ? 'not sent (disabled in Settings)' : last.outcome === 'error' ? <span className="text-red-600">error: {last.detail}</span> : last.detail}
+            {last.results.length > 0 && <> · <button type="button" className="underline underline-offset-2" onClick={() => setShowResults(!showResults)}>{showResults ? 'hide' : 'per recruiter'}</button></>}
+          </>
+        )}
+      </p>
+      {last && showResults && (
+        <ul className="text-xs text-gray-600 space-y-0.5">
+          {last.results.map((r) => (
+            <li key={r.recruiterId}>
+              {r.name}: {r.outcome === 'sent' ? 'sent' : r.outcome === 'skipped' ? `skipped: ${r.reason ?? 'no activity'}` : <span className="text-red-600">failed: {r.reason ?? 'unknown error'}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 function ScorecardRow({ r, isCurrentMonth, open, onToggle }: { r: RecruiterKPI; isCurrentMonth: boolean; open: boolean; onToggle: () => void }) {
   const q = r.qualified
   const qStatus: Status = isCurrentMonth && q.pace != null
@@ -344,6 +423,7 @@ function ScorecardRow({ r, isCurrentMonth, open, onToggle }: { r: RecruiterKPI; 
   const t = r.techPassRate
   const c = r.closures
   const a = r.achievement
+  const T = useTargets()
 
   return (
     <>
@@ -362,13 +442,13 @@ function ScorecardRow({ r, isCurrentMonth, open, onToggle }: { r: RecruiterKPI; 
           </div>
           <div className="text-xs text-gray-400">{q.perActivePosition != null ? `${q.perActivePosition} per active pos.` : 'no active pos.'}</div>
         </td>
-        <td className="px-3 py-3"><SlaCell agg={r.timeToSubmission.first} target={3} /></td>
-        <td className="px-3 py-3"><SlaCell agg={r.timeToSubmission.shortlist} target={5} /></td>
+        <td className="px-3 py-3"><SlaCell agg={r.timeToSubmission.first} target={T.firstSubmissionDays} /></td>
+        <td className="px-3 py-3"><SlaCell agg={r.timeToSubmission.shortlist} target={T.shortlistDays} /></td>
         <td className="px-3 py-3 tabular-nums">
           {t.rate == null ? <Dash /> : (
             <div>
-              <StatusIcon s={ratioStatus(t.rate, 60)} /> {t.rate}%
-              <div className="text-xs text-gray-400">{t.advances} of {t.total} · ≥60%</div>
+              <StatusIcon s={ratioStatus(t.rate, T.techQualityMin)} /> {t.rate}%
+              <div className="text-xs text-gray-400">{t.advances} of {t.total} · ≥{T.techQualityMin}%</div>
             </div>
           )}
         </td>
@@ -564,8 +644,10 @@ export default function RecruiterPerformancePage() {
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
+      {data && <WeeklyEmailTools recruiters={data.metrics.map((m) => ({ id: m.id, name: m.name ?? m.email ?? m.id }))} />}
+
       {data && !loading && (
-        <>
+        <TargetsCtx.Provider value={data.targets ?? DEFAULT_TARGETS}>
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -573,10 +655,10 @@ export default function RecruiterPerformancePage() {
                   <tr className="bg-gray-50">
                     <th rowSpan={2} className={`${th} ${hdrEdge} text-left align-bottom`}>Recruiter</th>
                     <th colSpan={3} className={`${th} text-center border-b border-gray-200 border-r border-r-gray-100`}>Demand</th>
-                    <th rowSpan={2} className={`${th} ${hdrEdge} text-left align-bottom`}>Qualified · 25%</th>
-                    <th colSpan={2} className={`${th} text-center border-b border-gray-200`}>Time to submission · 25%</th>
-                    <th rowSpan={2} className={`${th} ${hdrEdge} text-left align-bottom`} title="Passed ÷ (passed + failed) tech evaluations of recruiter-screened candidates, one per candidate">Tech Quality · 20%</th>
-                    <th rowSpan={2} className={`${th} ${hdrEdge} text-left align-bottom`}>Closures · 30%</th>
+                    <th rowSpan={2} className={`${th} ${hdrEdge} text-left align-bottom`}>Qualified · {data.targets.weights.qualified}%</th>
+                    <th colSpan={2} className={`${th} text-center border-b border-gray-200`}>Time to submission · {data.targets.weights.sla}%</th>
+                    <th rowSpan={2} className={`${th} ${hdrEdge} text-left align-bottom`} title={`Passed ÷ (passed + failed) tech evaluations of recruiter-screened candidates, one per candidate; target ≥${data.targets.techQualityMin}%`}>Tech Quality · {data.targets.weights.tech}%</th>
+                    <th rowSpan={2} className={`${th} ${hdrEdge} text-left align-bottom`}>Closures · {data.targets.weights.closures}%</th>
                     <th rowSpan={2} className={`${th} ${hdrEdge} text-left align-bottom`} title="Weighted KPI attainment, each capped at 100%">Achievement</th>
                     <th rowSpan={2} className={`${th} ${hdrEdge}`} />
                   </tr>
@@ -584,8 +666,8 @@ export default function RecruiterPerformancePage() {
                     <th className={`${th} ${hdrEdge} text-right`} title="Assigned positions open during the month">Assigned</th>
                     <th className={`${th} ${hdrEdge} text-right`} title="Positions with candidate added, interview scheduled or decision in the month">Active</th>
                     <th className={`${th} ${hdrEdge} text-right border-r border-r-gray-100`} title="Headcount of assigned positions minus hired">Open HC</th>
-                    <th className={`${th} ${hdrEdge} text-left`}>{FIRST_SLA_LABEL}</th>
-                    <th className={`${th} ${hdrEdge} text-left`} title="Partial credit: share of 3 qualified within 5 business days">{SHORTLIST_SLA_LABEL}</th>
+                    <th className={`${th} ${hdrEdge} text-left`}>{slaLabels(data.targets).first}</th>
+                    <th className={`${th} ${hdrEdge} text-left`} title={`Partial credit: share of ${data.targets.shortlistCount} qualified within ${data.targets.shortlistDays} business days`}>{slaLabels(data.targets).shortlist}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
@@ -615,14 +697,17 @@ export default function RecruiterPerformancePage() {
             </div>
           </div>
 
-          <p className="text-xs text-gray-400">
-            <span className="text-[#2F2C29] font-medium">✓</span> target met ·{' '}
-            <span className="text-amber-500">◐</span> within 20% of target{data.isCurrentMonth ? ' or on pace' : ''} ·{' '}
-            <span className="text-gray-400">○</span> below · bd = business days (Mon–Fri)
-          </p>
+          <details className="text-xs text-gray-500">
+            <summary className="cursor-pointer text-gray-400">
+              <span className="text-[#2F2C29] font-medium">✓</span> met · <span className="text-amber-500">◐</span> close · <span className="text-gray-400">○</span> below · bd = business days (Mon–Fri) · <span className="underline underline-offset-2">How this is calculated</span>
+            </summary>
+            <ul className="mt-2 list-disc pl-5 space-y-0.5 max-w-4xl">
+              {recruiterCalculationNotes(data.targets, data.redeployWeight).map((n) => <li key={n}>{n}</li>)}
+            </ul>
+          </details>
 
           <ActivitySection metrics={data.metrics} month={data.month} />
-        </>
+        </TargetsCtx.Provider>
       )}
     </div>
   )

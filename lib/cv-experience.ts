@@ -67,7 +67,7 @@ export async function fillCvExperienceFromDrive(candidateId: string): Promise<Fi
     const buffer = await downloadFileFromDrive(c.cvDriveId)
     const kind = detectCvKind(buffer)
     if (kind === 'unsupported') return { status: 'failed', reason: 'the CV file is neither a PDF nor a DOCX' }
-    parsed = await withTimeout(parseCvFromBuffer(buffer, kind), CV_PARSE_TIMEOUT_MS)
+    parsed = await withTimeout(parseCvFromBuffer(buffer, kind, `candidate ${candidateId}`), CV_PARSE_TIMEOUT_MS)
   } catch (err) {
     return { status: 'failed', reason: cvParseErrorReason(err) }
   }

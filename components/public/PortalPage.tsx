@@ -93,6 +93,10 @@ const inputStyle: React.CSSProperties = {
   transition: 'border-color 0.15s',
 }
 
+function FieldError({ msg }: { msg?: string }) {
+  return msg ? <p style={{ fontSize: 11, color: '#dc2626', marginTop: 4, marginLeft: 2 }}>{msg}</p> : null
+}
+
 function InputField({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: React.ReactNode }) {
   return (
     <div>
@@ -137,6 +141,9 @@ export function PortalPage({ mode, token }: PortalPageProps) {
   const [parsing, setParsing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  // Field-level validation errors (shown next to each field and summarized above Submit)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const summaryRef = useRef<HTMLDivElement>(null)
   const [availabilitySlots, setAvailabilitySlots] = useState<{ date: string; time: string }[]>([])
   const [consentChecked, setConsentChecked] = useState(false)
   const [consentError, setConsentError] = useState(false)
@@ -167,6 +174,7 @@ export function PortalPage({ mode, token }: PortalPageProps) {
     const f = e.target.files?.[0]
     if (!f) return
     setFile(f)
+    setFieldErrors((prev) => { const n = { ...prev }; delete n.file; return n })
     setParsing(true)
     setSubmitError('')
     try {
@@ -195,22 +203,49 @@ export function PortalPage({ mode, token }: PortalPageProps) {
     setAvailabilitySlots(prev => prev.map((s, idx) => idx === i ? { ...s, [field]: value } : s))
   }
 
+  // All checks in one place: never rely on native browser validation (the CV input is hidden, so a
+  // drag-and-dropped CV left it "empty" and the browser silently blocked the submit)
+  function validate(): Record<string, string> {
+    const errs: Record<string, string> = {}
+    if (!file) errs.file = 'Upload the candidate\'s CV (PDF).'
+    if (mode === 'referral' && !referrerName.trim()) errs.referrerName = 'Enter your name.'
+    if (!firstName.trim()) errs.firstName = 'First name is required.'
+    if (!lastName.trim()) errs.lastName = 'Last name is required.'
+    if (!email.trim()) errs.email = 'Email is required.'
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errs.email = 'Enter a valid email address.'
+    if (!country) errs.country = 'Select a country.'
+    if (mode === 'vendor') {
+      const n = Number(desiredCompensation)
+      if (desiredCompensation.trim() === '') errs.compensation = 'Monthly rate is required.'
+      else if (!Number.isFinite(n) || n < 0) errs.compensation = 'Enter the monthly rate as a positive number (USD).'
+    }
+    if (mode === 'vendor' && availabilitySlots.length === 0) errs.slots = 'Add at least one interview availability slot.'
+    const seen = new Set<string>()
+    availabilitySlots.forEach((s, i) => {
+      if (!s.date) errs[`slot_${i}`] = 'Pick a date for this slot.'
+      else if (!s.time) errs[`slot_${i}`] = 'Pick a time for this slot.'
+      else if (isSlotInPast(s.date, s.time)) errs[`slot_${i}`] = 'This slot is in the past. Pick a future date and time.'
+      else if (seen.has(`${s.date}T${s.time}`)) errs[`slot_${i}`] = 'This slot is a duplicate.'
+      seen.add(`${s.date}T${s.time}`)
+    })
+    if (!consentChecked) errs.consent = 'Confirm the candidate\'s consent to continue.'
+    return errs
+  }
+
+  function showErrors(errs: Record<string, string>) {
+    setFieldErrors(errs)
+    setConsentError(!!errs.consent)
+    requestAnimationFrame(() => summaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!selectedPosition || !file) return
-    if (!consentChecked) {
-      setConsentError(true)
-      return
-    }
-    // Vendor portal: slots mandatory. Referral portal: optional.
-    if (mode === 'vendor' && availabilitySlots.length === 0) {
-      setSubmitError('Please add at least one availability slot before submitting.')
-      return
-    }
-    if (availabilitySlots.some((s) => isSlotInPast(s.date, s.time))) {
-      setSubmitError('One or more availability slots are in the past. Please update them.')
-      return
-    }
+    if (submitting) return
+    if (!selectedPosition) { setSubmitError('Select a position first.'); return }
+    const errs = validate()
+    if (Object.keys(errs).length > 0) { setSubmitError(''); showErrors(errs); return }
+    setFieldErrors({})
+    if (!file) return
     setSubmitting(true)
     setSubmitError('')
     try {
@@ -234,7 +269,12 @@ export function PortalPage({ mode, token }: PortalPageProps) {
         .map(s => new Date(`${s.date}T${s.time}`).toISOString())
       fd.append('availabilitySlots', JSON.stringify(isoSlots))
       const res = await fetch(`${apiBase}/submit`, { method: 'POST', body: fd })
-      const d = await res.json()
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok && !d.rejected) {
+        setSubmitError(typeof d.error === 'string' ? `Not submitted: ${d.error}` : `Not submitted (error ${res.status}). Please try again.`)
+        requestAnimationFrame(() => summaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+        return
+      }
       if (d.rejected) {
         setRejectionReason(d.reason as RejectionReason)
         setRejectionMessage(d.message)
@@ -244,7 +284,8 @@ export function PortalPage({ mode, token }: PortalPageProps) {
         setState('success')
       }
     } catch {
-      setSubmitError('Network error. Please try again.')
+      setSubmitError('Network error — the candidate was not submitted. Please try again.')
+      requestAnimationFrame(() => summaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
     } finally {
       setSubmitting(false)
     }
@@ -262,6 +303,7 @@ export function PortalPage({ mode, token }: PortalPageProps) {
     setStartAvailability('')
     setNote('')
     setSubmitError('')
+    setFieldErrors({})
     setAvailabilitySlots([])
     setConsentChecked(false)
     setConsentError(false)
@@ -612,7 +654,8 @@ export function PortalPage({ mode, token }: PortalPageProps) {
           <div style={{ height: 3, width: 36, background: '#8CF000', borderRadius: 2 }} />
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
+        <style>{'.portal-spinner{width:14px;height:14px;border:2px solid #9a9490;border-top-color:#2F2C29;border-radius:50%;display:inline-block;animation:portal-spin .8s linear infinite}@keyframes portal-spin{to{transform:rotate(360deg)}}'}</style>
           <div style={{ background: '#fff', borderRadius: 20, padding: '32px 36px', boxShadow: '0 2px 12px rgba(0,0,0,0.05)' }}>
             <h2 style={{ fontSize: 14, fontWeight: 700, color: '#2F2C29', marginBottom: 20 }}>Candidate Details</h2>
 
@@ -630,6 +673,7 @@ export function PortalPage({ mode, token }: PortalPageProps) {
                     onFocus={focusStyle}
                     onBlur={blurStyle}
                   />
+                  <FieldError msg={fieldErrors.referrerName} />
                 </InputField>
               </div>
             )}
@@ -671,24 +715,28 @@ export function PortalPage({ mode, token }: PortalPageProps) {
                 {parsing && <p style={{ fontSize: 12, color: '#5a8a00', marginTop: 6 }}>Parsing CV…</p>}
                 {file && !parsing && <p style={{ fontSize: 12, color: '#5a8a00', marginTop: 6 }}>CV ready — please review the fields below.</p>}
               </div>
-              <input ref={fileRef} type="file" accept="application/pdf" style={{ display: 'none' }} onChange={handleFileChange} required />
+              <input ref={fileRef} type="file" accept="application/pdf" style={{ display: 'none' }} onChange={handleFileChange} />
+              <FieldError msg={fieldErrors.file} />
             </div>
 
             {/* Name */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
               <InputField label="First Name" required>
                 <input type="text" value={firstName} onChange={(e) => setFirstName(e.target.value)} required style={inputStyle} onFocus={focusStyle} onBlur={blurStyle} />
-              </InputField>
+                <FieldError msg={fieldErrors.firstName} />
+                </InputField>
               <InputField label="Last Name" required>
                 <input type="text" value={lastName} onChange={(e) => setLastName(e.target.value)} required style={inputStyle} onFocus={focusStyle} onBlur={blurStyle} />
-              </InputField>
+                <FieldError msg={fieldErrors.lastName} />
+                </InputField>
             </div>
 
             {/* Email */}
             <div style={{ marginBottom: 14 }}>
               <InputField label="Email" required>
                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required style={inputStyle} onFocus={focusStyle} onBlur={blurStyle} />
-              </InputField>
+                <FieldError msg={fieldErrors.email} />
+                </InputField>
             </div>
 
             {/* Country */}
@@ -698,7 +746,8 @@ export function PortalPage({ mode, token }: PortalPageProps) {
                   <option value="">— Select country —</option>
                   {LATAM_COUNTRIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-              </InputField>
+                <FieldError msg={fieldErrors.country} />
+                </InputField>
             </div>
 
             <div style={{ marginBottom: 14 }}>
@@ -720,6 +769,7 @@ export function PortalPage({ mode, token }: PortalPageProps) {
                     required placeholder="e.g. 3500" style={inputStyle}
                     onFocus={focusStyle} onBlur={blurStyle}
                   />
+                  <FieldError msg={fieldErrors.compensation} />
                 </InputField>
               </div>
             )}
@@ -760,7 +810,8 @@ export function PortalPage({ mode, token }: PortalPageProps) {
                   : "Optionally share time slots when the candidate is available for an interview."}
               </p>
               {availabilitySlots.map((slot, i) => {
-                const past = isSlotInPast(slot.date, slot.time)
+                const slotError = fieldErrors[`slot_${i}`]
+                const past = !slotError && isSlotInPast(slot.date, slot.time)
                 return (
                   <div key={i} style={{ marginBottom: 8 }}>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -768,7 +819,7 @@ export function PortalPage({ mode, token }: PortalPageProps) {
                         type="date"
                         value={slot.date}
                         onChange={(e) => updateSlot(i, 'date', e.target.value)}
-                        style={{ ...inputStyle, flex: 1, borderColor: past ? '#fca5a5' : '#e5e0da' }}
+                        style={{ ...inputStyle, flex: 1, borderColor: past || slotError ? '#fca5a5' : '#e5e0da' }}
                       />
                       <select
                         value={slot.time}
@@ -782,9 +833,11 @@ export function PortalPage({ mode, token }: PortalPageProps) {
                       <button type="button" onClick={() => removeSlot(i)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9a9490', fontSize: 18, padding: '0 4px', lineHeight: 1 }}>×</button>
                     </div>
                     {past && <p style={{ fontSize: 11, color: '#dc2626', marginTop: 3, marginLeft: 2 }}>Please select a future date and time.</p>}
+                    <FieldError msg={slotError} />
                   </div>
                 )
               })}
+              <FieldError msg={fieldErrors.slots} />
               {availabilitySlots.length < 5 && (
                 <button type="button" onClick={addSlot} style={{ background: 'none', border: '1.5px dashed #d5d0ca', borderRadius: 8, padding: '7px 14px', fontSize: 12, color: '#6b6560', cursor: 'pointer', fontFamily: 'Arial, "Open Sans", sans-serif' }}>
                   + Add time slot
@@ -811,27 +864,45 @@ export function PortalPage({ mode, token }: PortalPageProps) {
               )}
             </div>
 
+            <div ref={summaryRef}>
+              {Object.keys(fieldErrors).length > 0 && (
+                <div role="alert" style={{ marginTop: 20, border: '1px solid #fca5a5', background: '#fef2f2', borderRadius: 10, padding: '10px 14px' }}>
+                  <p style={{ fontSize: 13, fontWeight: 700, color: '#b91c1c', marginBottom: 4 }}>Please fix the following before submitting:</p>
+                  <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: '#b91c1c', lineHeight: 1.6 }}>
+                    {Object.entries(fieldErrors).map(([k, v]) => (
+                      <li key={k}>{k.startsWith('slot_') ? `Slot ${Number(k.slice(5)) + 1}: ${v}` : v}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {submitError && (
+                <p role="alert" style={{ marginTop: 16, color: '#b91c1c', fontSize: 13, border: '1px solid #fca5a5', background: '#fef2f2', borderRadius: 10, padding: '10px 14px' }}>{submitError}</p>
+              )}
+            </div>
+
             <button
               type="submit"
-              disabled={submitting || parsing || !file}
+              disabled={submitting || parsing}
               style={{
                 width: '100%',
                 marginTop: 24,
-                background: submitting || parsing || !file ? '#d5d0ca' : '#8CF000',
-                color: submitting || parsing || !file ? '#9a9490' : '#000',
+                background: submitting || parsing ? '#d5d0ca' : '#8CF000',
+                color: submitting || parsing ? '#9a9490' : '#000',
                 border: 'none',
                 borderRadius: 12,
                 padding: '14px 24px',
                 fontSize: 15,
                 fontWeight: 700,
-                cursor: submitting || parsing || !file ? 'not-allowed' : 'pointer',
+                cursor: submitting || parsing ? 'not-allowed' : 'pointer',
                 transition: 'background 0.15s',
                 fontFamily: 'Arial, "Open Sans", sans-serif',
               }}
-              onMouseEnter={(e) => { if (!submitting && !parsing && file) (e.target as HTMLButtonElement).style.background = '#7ada00' }}
-              onMouseLeave={(e) => { if (!submitting && !parsing && file) (e.target as HTMLButtonElement).style.background = '#8CF000' }}
+              onMouseEnter={(e) => { if (!submitting && !parsing) (e.target as HTMLButtonElement).style.background = '#7ada00' }}
+              onMouseLeave={(e) => { if (!submitting && !parsing) (e.target as HTMLButtonElement).style.background = '#8CF000' }}
             >
-              {submitting ? 'Submitting…' : submitActionLabel}
+              {submitting
+                ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><span className="portal-spinner" />Submitting…</span>
+                : parsing ? 'Reading CV…' : submitActionLabel}
             </button>
           </div>
         </form>

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { cvTextForParser } from '@/lib/cv-parser'
 import { auth } from '@/lib/auth'
 import { callClaudeJSON } from '@/lib/anthropic'
 import { extractPdfText } from '@/lib/pdf-extract'
@@ -75,7 +76,7 @@ async function processJob(
               return null
             }),
             callClaudeJSON<Omit<ParsedCandidate, 'fileName' | 'match' | 'error' | 'cvDriveId' | 'cvOriginalName'>>(
-              `Parse this LinkedIn profile PDF and return the structured JSON:\n\n${text.slice(0, 8000)}`,
+              `Parse this LinkedIn profile PDF and return the structured JSON:\n\n${cvTextForParser(text, 'LinkedIn bulk import')}`,
               'FAST',
               LINKEDIN_SYSTEM_PROMPT
             ),

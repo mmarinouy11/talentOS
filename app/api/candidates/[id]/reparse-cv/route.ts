@@ -47,7 +47,7 @@ export async function POST(
 
   let parsed: Awaited<ReturnType<typeof parseCvFromBuffer>>
   try {
-    parsed = await parseCvFromBuffer(buffer)
+    parsed = await parseCvFromBuffer(buffer, 'pdf', `candidate ${id}`)
   } catch (err) {
     console.error('[reparse-cv] Parsing failed:', err)
     return anthropicErrorResponse(err) ?? NextResponse.json({ error: 'Failed to parse CV' }, { status: 500 })
