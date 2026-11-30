@@ -120,38 +120,38 @@ enum CandidateStatus {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String?
-  passwordHash String?
-  role         Role     @default(RECRUITER)
-  active       Boolean  @default(true)
-  image        String?
-  calendarLink               String?
-  timezone                   String?  @default("America/Montevideo")
-  schedulingEmailTemplate    String?  @db.Text
-  rejectionEmailTemplate     String?  @db.Text
-  advanceEmailTemplate       String?  @db.Text
-  gmailAccessToken           String?  @db.Text
-  gmailRefreshToken          String?  @db.Text
-  gmailTokenExpiry           DateTime?
-  gmailConnectedEmail        String?
-  invitationToken            String?   @unique
-  invitationExpiresAt        DateTime?
-  invitationUsedAt           DateTime?
-  createdAt                  DateTime @default(now())
-  updatedAt                  DateTime @updatedAt
+  id                      String    @id @default(cuid())
+  email                   String    @unique
+  name                    String?
+  passwordHash            String?
+  role                    Role      @default(RECRUITER)
+  active                  Boolean   @default(true)
+  image                   String?
+  calendarLink            String?
+  timezone                String?   @default("America/Montevideo")
+  schedulingEmailTemplate String?   @db.Text
+  rejectionEmailTemplate  String?   @db.Text
+  advanceEmailTemplate    String?   @db.Text
+  gmailAccessToken        String?   @db.Text
+  gmailRefreshToken       String?   @db.Text
+  gmailTokenExpiry        DateTime?
+  gmailConnectedEmail     String?
+  invitationToken         String?   @unique
+  invitationExpiresAt     DateTime?
+  invitationUsedAt        DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
-  accounts Account[]
-  sessions Session[]
+  accounts    Account[]
+  sessions    Session[]
   bulkUploads BulkUpload[]
 
-  positionsAsRecruiter  Position[]          @relation("RecruiterPositions")
-  candidatePositions    CandidatePosition[] @relation("RecruiterCandidatePositions")
+  positionsAsRecruiter  Position[]            @relation("RecruiterPositions")
+  candidatePositions    CandidatePosition[]   @relation("RecruiterCandidatePositions")
   stageHistoryMoves     StageHistory[]
-  sourcedCandidates     Candidate[]         @relation("CandidateSourcedByUser")
-  candidatesManaged     Candidate[]         @relation("CandidateRecruiter")
-  decidedInterviews     Interview[]         @relation("InterviewDecidedBy")
+  sourcedCandidates     Candidate[]           @relation("CandidateSourcedByUser")
+  candidatesManaged     Candidate[]           @relation("CandidateRecruiter")
+  decidedInterviews     Interview[]           @relation("InterviewDecidedBy")
   emailLogs             EmailLog[]
   updatedEmailTemplates SystemEmailTemplate[]
 }
@@ -192,18 +192,18 @@ model VerificationToken {
 }
 
 model Vendor {
-  id             String     @id @default(cuid())
-  name           String
-  pocName        String?
-  pocEmail       String?
-  phone          String?
-  notes          String?    @db.Text
-  active         Boolean    @default(true)
-  type           VendorType @default(RECRUITING_PARTNER)
-  portalToken    String?    @unique
-  referralToken  String?    @unique
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  id            String     @id @default(cuid())
+  name          String
+  pocName       String?
+  pocEmail      String?
+  phone         String?
+  notes         String?    @db.Text
+  active        Boolean    @default(true)
+  type          VendorType @default(RECRUITING_PARTNER)
+  portalToken   String?    @unique
+  referralToken String?    @unique
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   candidates      Candidate[]
   positionVendors PositionVendor[]
@@ -222,54 +222,54 @@ model PositionVendor {
 }
 
 model Position {
-  id                   String         @id @default(cuid())
-  title                String
-  client               String
-  description          String         @db.Text
-  status               PositionStatus @default(OPEN)
-  priority             Priority       @default(MEDIUM)
-  target_date_asap     Boolean        @default(false)
-  target_date          DateTime?
-  location             String[]
-  recruiterId          String
-  hiring_manager_name  String?
-  hiring_manager_email String?
-  sales_contact_email  String?
-  clientRate          Float?
-  internalCostBudget  Float?
-  vendorMinFitScore   Int?
-  directMinFitScore   Int?
-  headcount           Int?     @default(1)
-  applicationToken    String?  @unique
-  screeningQuestions  String[]
-  dgm                 Float?
-  dgmAtRisk           Boolean @default(false)
-  jdParsed             Boolean    @default(false)
-  jdSkills             String[]
-  coreSkills           String[]
-  jdSeniority          Seniority?
-  jdLanguages          String[]
-  jdSummary            String?    @db.Text
-  linkedinSearchQueries String[]
+  id                      String         @id @default(cuid())
+  title                   String
+  client                  String
+  description             String         @db.Text
+  status                  PositionStatus @default(OPEN)
+  priority                Priority       @default(MEDIUM)
+  target_date_asap        Boolean        @default(false)
+  target_date             DateTime?
+  location                String[]
+  recruiterId             String
+  hiring_manager_name     String?
+  hiring_manager_email    String?
+  sales_contact_email     String?
+  clientRate              Float?
+  internalCostBudget      Float?
+  vendorMinFitScore       Int?
+  directMinFitScore       Int?
+  headcount               Int?           @default(1)
+  applicationToken        String?        @unique
+  screeningQuestions      String[]
+  dgm                     Float?
+  dgmAtRisk               Boolean        @default(false)
+  jdParsed                Boolean        @default(false)
+  jdSkills                String[]
+  coreSkills              String[]
+  jdSeniority             Seniority?
+  jdLanguages             String[]
+  jdSummary               String?        @db.Text
+  linkedinSearchQueries   String[]
   talentId                String?
   reportingEmails         String[]
   reportingDays           String[]
-  insightsSummary         String?   @db.Text
+  insightsSummary         String?        @db.Text
   insightsCommonStrengths String[]
   insightsCommonConcerns  String[]
   insightsBottleneckStage String?
-  insightsRecommendation  String?   @db.Text
+  insightsRecommendation  String?        @db.Text
   insightsGeneratedAt     DateTime?
   lastReportSentAt        DateTime?
   timezone                String?
-  createdAt            DateTime       @default(now())
-  cancelledReason      String?        @db.Text
-  cancelledAt          DateTime?
-  type                 PositionType @default(REQUISITION)
-  convertedAt          DateTime?
-  sourcePositionId     String?
-  updatedAt            DateTime       @updatedAt
-  deletedAt            DateTime?
+  createdAt               DateTime       @default(now())
+  cancelledReason         String?        @db.Text
+  cancelledAt             DateTime?
+  type                    PositionType   @default(REQUISITION)
+  convertedAt             DateTime?
+  sourcePositionId        String?
+  updatedAt               DateTime       @updatedAt
+  deletedAt               DateTime?
 
   recruiter          User                @relation("RecruiterPositions", fields: [recruiterId], references: [id])
   candidatePositions CandidatePosition[]
@@ -281,17 +281,17 @@ model Position {
 }
 
 model Candidate {
-  id                    String      @id @default(cuid())
+  id                    String               @id @default(cuid())
   firstName             String
   lastName              String
-  email                 String?     @unique
+  email                 String?              @unique
   phone                 String?
   country               String?
   cvDriveId             String?
   cvOriginalName        String?
   linkedinUrl           String?
-  linkedinHandle        String?     @unique
-  notes                 String?     @db.Text
+  linkedinHandle        String?              @unique
+  notes                 String?              @db.Text
   skills                String[]
   languages             String[]
   seniority             Seniority?
@@ -301,7 +301,7 @@ model Candidate {
   currentEmploymentType String?
   desiredCompensation   Float?
   minimumCompensation   Float?
-  summary               String?     @db.Text
+  summary               String?              @db.Text
   strengths             String[]
   risks                 String[]
   cvExperience          Json?
@@ -311,8 +311,8 @@ model Candidate {
   sourcedByVendorId     String?
   sourcedByOther        String?
   recruiterId           String
-  createdAt             DateTime    @default(now())
-  updatedAt             DateTime    @updatedAt
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
   deletedAt             DateTime?
   // Availability to start, as told by the candidate; availabilityUpdatedAt set server-side when it changes
   startAvailability     StartAvailability?
@@ -328,35 +328,36 @@ model Candidate {
 }
 
 model CandidatePosition {
-  id                  String            @id @default(cuid())
-  candidateId         String
-  positionId          String
-  stage                 Stage             @default(APPLIED)
-  status                CandidateStatus   @default(ACTIVE)
-  stageEnteredAt        DateTime          @default(now())
+  id                      String            @id @default(cuid())
+  candidateId             String
+  positionId              String
+  stage                   Stage             @default(APPLIED)
+  status                  CandidateStatus   @default(ACTIVE)
+  stageEnteredAt          DateTime          @default(now())
   // Set once when hired while the candidate had an ACTIVE/OUT_OF_WINDOW redeployment profile (recruiter achievement weighting)
-  redeploymentHire      Boolean           @default(false)
-  fitScore              Float?
-  technicalFitScore     Float?
-  seniorityFitScore     Float?
-  domainFitScore        Float?
-  communicationFitScore Float?
-  fitSummary            String?           @db.Text
-  fitStrengths          String[]
-  fitGaps               String[]
-  fitScoredAt           DateTime?
+  redeploymentHire        Boolean           @default(false)
+  fitScore                Float?
+  technicalFitScore       Float?
+  seniorityFitScore       Float?
+  domainFitScore          Float?
+  communicationFitScore   Float?
+  fitSummary              String?           @db.Text
+  fitStrengths            String[]
+  fitGaps                 String[]
+  fitScoredAt             DateTime?
+  fitPromptVersion        String?
   strongestRoles          String[]
   suggestedPositionId     String?
   suggestedPositionScore  Int?
   suggestedPositionReason String?
-  startDate             DateTime?
-  noticePeriodDays      Int?
-  earliestStartDate     DateTime?
-  compensationRisk      CompensationRisk?
-  notes                 String?           @db.Text
-  recruiterId           String
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @updatedAt
+  startDate               DateTime?
+  noticePeriodDays        Int?
+  earliestStartDate       DateTime?
+  compensationRisk        CompensationRisk?
+  notes                   String?           @db.Text
+  recruiterId             String
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
 
   candidate    Candidate      @relation(fields: [candidateId], references: [id])
   position     Position       @relation(fields: [positionId], references: [id])
@@ -382,62 +383,62 @@ model StageHistory {
 }
 
 model Interview {
-  id                  String            @id @default(cuid())
+  id                  String             @id @default(cuid())
   candidatePositionId String
   stage               PipelineStage
   roundLabel          String
   roundNumber         Int
-  isInternal          Boolean           @default(true)
-  status              InterviewStatus   @default(PENDING)
+  isInternal          Boolean            @default(true)
+  status              InterviewStatus    @default(PENDING)
   schedulingMode      SchedulingMode?
   proposedSlots       DateTime[]
   calendarLinkUsed    String?
   scheduledAt         DateTime?
   interviewerEmail    String?
-  magicLinkToken      String?           @unique
+  magicLinkToken      String?            @unique
   magicLinkExpiresAt  DateTime?
   magicLinkUsedAt     DateTime?
   humanScore          Int?
-  feedbackText        String?           @db.Text
+  feedbackText        String?            @db.Text
   feedbackPdfUrl      String?
-  feedbackSummary     String?           @db.Text
+  feedbackSummary     String?            @db.Text
   feedbackStrengths   String[]
   feedbackConcerns    String[]
   aiScore             Int?
   feedbackParseMethod String?
   durationMinutes     Int?
   decision            InterviewDecision?
-  decisionNotes       String?           @db.Text
+  decisionNotes       String?            @db.Text
   decidedAt           DateTime?
   decidedById         String?
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
 
-  candidatePosition CandidatePosition  @relation(fields: [candidatePositionId], references: [id])
-  decidedBy         User?              @relation("InterviewDecidedBy", fields: [decidedById], references: [id])
+  candidatePosition CandidatePosition      @relation(fields: [candidatePositionId], references: [id])
+  decidedBy         User?                  @relation("InterviewDecidedBy", fields: [decidedById], references: [id])
   emailLogs         EmailLog[]
   skillRatings      InterviewSkillRating[]
 }
 
 model InterviewSkillRating {
-  id          String    @id @default(cuid())
+  id          String   @id @default(cuid())
   interviewId String
   skillName   String
   rating      Int
-  comment     String?   @db.Text
-  createdAt   DateTime  @default(now())
+  comment     String?  @db.Text
+  createdAt   DateTime @default(now())
 
   interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
 }
 
 model EmailLog {
-  id          String   @id @default(cuid())
-  to          String
-  subject     String
-  template    String
-  status      String
-  errorMsg    String?
-  sentAt      DateTime @default(now())
+  id       String   @id @default(cuid())
+  to       String
+  subject  String
+  template String
+  status   String
+  errorMsg String?
+  sentAt   DateTime @default(now())
 
   candidateId         String?
   candidatePositionId String?
@@ -462,15 +463,16 @@ model GlobalInsights {
 
 // Real fit-score results keyed by the scoring inputs; the single source of truth for fit scores
 model FitScoreCache {
-  id          String    @id @default(cuid())
-  candidateId String
-  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  positionId  String
-  position    Position  @relation(fields: [positionId], references: [id], onDelete: Cascade)
-  inputsHash  String
-  result      Json
-  model       String
-  createdAt   DateTime  @default(now())
+  id            String    @id @default(cuid())
+  candidateId   String
+  candidate     Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  positionId    String
+  position      Position  @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  inputsHash    String
+  result        Json
+  model         String
+  promptVersion String?
+  createdAt     DateTime  @default(now())
 
   @@unique([candidateId, positionId, inputsHash])
   @@index([candidateId, positionId])
@@ -611,6 +613,7 @@ model OpportunityMatch {
   proposedById          String?
   dismissedAt           DateTime?
   scoredAt              DateTime
+  promptVersion         String?
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
 
