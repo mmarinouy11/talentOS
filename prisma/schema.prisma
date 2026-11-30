@@ -377,6 +377,8 @@ model StageHistory {
   toStage             Stage
   movedAt             DateTime @default(now())
   movedById           String
+  // Structured close reason for Rejected / On Hold moves (e.g. NO_RESPONSE, NOT_INTERESTED); null for normal moves
+  reason              String?
   notes               String?  @db.Text
 
   candidatePosition CandidatePosition @relation(fields: [candidatePositionId], references: [id])
