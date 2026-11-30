@@ -41,7 +41,7 @@ async function main() {
     let real: number | null = null
     let reason: string | null = null
     try {
-      const r = available ? await getOrComputeFitScore(cp.candidateId, cp.suggestedPositionId!) : null
+      const r = available ? await getOrComputeFitScore(cp.candidateId, cp.suggestedPositionId!).catch(() => null) : null
       if (r) { real = Math.round(r.fitScore); reason = r.fitSummary.trim() || null }
     } catch (err) {
       failed++

@@ -263,7 +263,7 @@ export function directCandidateSubmittedEmail(params: {
   recruiterName: string
   candidateName: string
   positionTitle: string
-  fitScore: number
+  fitScore: number | null
   link: string
 }): { subject: string; html: string } {
   return {
@@ -271,7 +271,7 @@ export function directCandidateSubmittedEmail(params: {
     html: `
       <p>Hi ${params.recruiterName},</p>
       <p>A new direct application has been submitted by <strong>${params.candidateName}</strong> for <strong>${params.positionTitle}</strong>.</p>
-      <p>Profile fit score: <strong>${Math.round(params.fitScore)}%</strong></p>
+      <p>Profile fit score: <strong>${params.fitScore == null ? 'Pending score' : `${Math.round(params.fitScore)}%`}</strong></p>
       <p><a href="${params.link}" style="display:inline-block;background-color:#000000;color:#ffffff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:500;">View Application</a></p>
       <p>Best,<br/>${SIGNATURE_NAME}</p>
     `,
@@ -282,7 +282,7 @@ export function directReturningCandidateEmail(params: {
   recruiterName: string
   candidateName: string
   positionTitle: string
-  fitScore: number
+  fitScore: number | null
   link: string
 }): { subject: string; html: string } {
   return {
@@ -290,7 +290,7 @@ export function directReturningCandidateEmail(params: {
     html: `
       <p>Hi ${params.recruiterName},</p>
       <p><strong>${params.candidateName}</strong> has applied directly for <strong>${params.positionTitle}</strong>.</p>
-      <p>Profile fit score: <strong>${Math.round(params.fitScore)}%</strong></p>
+      <p>Profile fit score: <strong>${params.fitScore == null ? 'Pending score' : `${Math.round(params.fitScore)}%`}</strong></p>
       <p><em>Note: This candidate already exists in TalentOS from a previous interaction. Their profile has been linked to this position.</em></p>
       <p><a href="${params.link}" style="display:inline-block;background-color:#000000;color:#ffffff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:500;">View Application</a></p>
       <p>Best,<br/>${SIGNATURE_NAME}</p>

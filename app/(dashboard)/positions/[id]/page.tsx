@@ -1,4 +1,5 @@
 import { auth } from '@/lib/auth'
+import { fitScoreState } from '@/lib/fit-score-display'
 import { pickCandidatePositionInterview } from '@/lib/interview-display'
 import { BulkUploadBanner } from '@/components/app/BulkUploadBanner'
 import { db } from '@/lib/db'
@@ -353,7 +354,8 @@ export default async function PositionDetailPage({
           id: cp.id,
           stage: cp.stage,
           status: cp.status,
-          fitScore: cp.fitScore,
+          fitScore: fitScoreState(cp) === 'unavailable' ? null : cp.fitScore,
+          fitScoreState: fitScoreState(cp),
           createdAt: cp.createdAt.toISOString(),
           recruiterName: cp.recruiter?.name ?? null,
           latestInterviewStatus: pickLatestInterview(cp.interviews, cp.stage)?.status ?? null,

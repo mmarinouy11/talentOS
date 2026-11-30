@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { markPendingScore, retryPortalScoring } from '@/lib/portal-pending-score'
 import { cvTextForParser } from '@/lib/cv-parser'
 import { fillCvExperienceFromDrive } from '@/lib/cv-experience'
 import { START_AVAILABILITY_VALUES } from '@/lib/start-availability'
@@ -228,15 +229,22 @@ export async function POST(
   }
 
   // CHECK 2 — Fit score (synchronous)
-  await scoreCandidateForPosition(cp.id)
-  const scored = await db.candidatePosition.findUnique({ where: { id: cp.id } })
+  const scoreOutcome = await scoreCandidateForPosition(cp.id)
 
   const thresholdSetting = await db.systemSettings.findUnique({ where: { key: 'VENDOR_MIN_FIT_SCORE' } })
   const globalThreshold = thresholdSetting ? parseFloat(thresholdSetting.value) : 70
   const threshold = position.vendorMinFitScore ?? globalThreshold
 
-  const fitScore = scored?.fitScore ?? 0
-  if (fitScore < threshold) {
+  // A failed score never rejects: the submission is kept as "Pending score" and retried in the background;
+  // the minimum-score rule is applied once there is a real score
+  const scorePending = !scoreOutcome.ok
+  if (!scoreOutcome.ok) {
+    console.error(`[vendor-portal] Fit scoring failed for candidatePosition ${cp.id}: ${scoreOutcome.reason} — kept as Pending score`)
+    await markPendingScore(cp.id, scoreOutcome.reason)
+    retryPortalScoring(cp.id, { threshold, source: 'vendor-portal' })
+  }
+  const fitScore = scoreOutcome.ok ? scoreOutcome.fitScore : 0
+  if (!scorePending && fitScore < threshold) {
     await db.candidatePosition.delete({ where: { id: cp.id } })
     if (createdCandidate) await db.candidate.delete({ where: { id: candidate.id } })
     await trashDriveFileQuietly(cvDriveId, 'vendor-portal')
@@ -265,7 +273,7 @@ export async function POST(
         message: `This candidate's expected compensation ($${desiredCompensation.toLocaleString()} USD/month) exceeds the budget for this position.`,
         checks: [
           { name: 'Eligibility Check', passed: true, detail: 'No prior submission found for this candidate.' },
-          { name: 'Profile Match', passed: true, detail: `Score: ${Math.round(fitScore)}% (minimum: ${Math.round(threshold)}%)` },
+          { name: 'Profile Match', passed: true, detail: scorePending ? 'Pending score' : `Score: ${Math.round(fitScore)}% (minimum: ${Math.round(threshold)}%)` },
           { name: 'Compensation', passed: false, detail: `$${desiredCompensation.toLocaleString()}/month exceeds the budget for this position.` },
         ],
       })

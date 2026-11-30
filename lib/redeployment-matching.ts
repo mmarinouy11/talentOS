@@ -1,6 +1,6 @@
 import type { GlobalOpportunity } from '@prisma/client'
 import { db } from './db'
-import { fitPromptAndHash, runFitPrompt, getOrComputeFitScore, type PositionLike } from './fit-scorer'
+import { fitPromptAndHash, runFitPrompt, getOrComputeFitScore, FIT_PROMPT_VERSION, type PositionLike } from './fit-scorer'
 import { getAssignablePositionsForCandidates } from './assignable-positions'
 import { getGlobalOpportunitySettings } from './global-opportunity-settings'
 
@@ -176,6 +176,7 @@ async function match(): Promise<MatchingSummary> {
           gaps: r.fitGaps,
           inputsHash: built.inputsHash,
           scoredAt: new Date(),
+          promptVersion: FIT_PROMPT_VERSION,
         }
         // Re-scoring only updates the score fields: PROPOSED / DISMISSED and notes are kept
         await db.opportunityMatch.upsert({
@@ -264,6 +265,7 @@ async function matchTalentOsPositions(profiles: PoolProfile[], topN: number, sum
           gaps: r.fitGaps,
           inputsHash: built.inputsHash,
           scoredAt: new Date(),
+          promptVersion: FIT_PROMPT_VERSION,
         }
         await db.opportunityMatch.upsert({
           where: { redeploymentProfileId_positionId: { redeploymentProfileId: pair.profileId, positionId: pair.positionId } },

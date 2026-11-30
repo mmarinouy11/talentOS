@@ -1,4 +1,5 @@
 import { db } from '@/lib/db'
+import { markPendingScore, retryPortalScoring } from '@/lib/portal-pending-score'
 import { cvTextForParser } from '@/lib/cv-parser'
 import { fillCvExperienceFromDrive } from '@/lib/cv-experience'
 import { findCandidateMatches } from '@/lib/candidate-identity'
@@ -219,15 +220,22 @@ export async function POST(
   }
 
   // CHECK 2 — Fit score (synchronous)
-  await scoreCandidateForPosition(cp.id)
-  const scored = await db.candidatePosition.findUnique({ where: { id: cp.id } })
+  const scoreOutcome = await scoreCandidateForPosition(cp.id)
 
   const thresholdSetting = await db.systemSettings.findUnique({ where: { key: 'DIRECT_MIN_FIT_SCORE' } })
   const globalThreshold = thresholdSetting ? parseFloat(thresholdSetting.value) : 30
   const threshold = position.directMinFitScore ?? globalThreshold
 
-  const fitScore = scored?.fitScore ?? 0
-  if (fitScore < threshold) {
+  // A failed score never rejects: the submission is kept as "Pending score" and retried in the background;
+  // the minimum-score rule is applied once there is a real score
+  const scorePending = !scoreOutcome.ok
+  if (!scoreOutcome.ok) {
+    console.error(`[apply] Fit scoring failed for candidatePosition ${cp.id}: ${scoreOutcome.reason} — kept as Pending score`)
+    await markPendingScore(cp.id, scoreOutcome.reason)
+    retryPortalScoring(cp.id, { threshold, source: 'apply' })
+  }
+  const fitScore = scoreOutcome.ok ? scoreOutcome.fitScore : 0
+  if (!scorePending && fitScore < threshold) {
     await db.candidatePosition.delete({ where: { id: cp.id } })
     if (createdCandidate) await db.candidate.delete({ where: { id: candidate.id } })
     await trashDriveFileQuietly(cvDriveId, 'apply')
@@ -254,11 +262,11 @@ export async function POST(
       return NextResponse.json({
         rejected: true,
         reason: 'over_budget',
-        fitScore: Math.round(fitScore),
+        fitScore: scorePending ? null : Math.round(fitScore),
         message: `Your expected compensation exceeds the budget for this position.`,
         checks: [
           { name: 'Eligibility Check', passed: true, detail: 'No prior application found for this position.' },
-          { name: 'Profile Match', passed: true, detail: `Your profile scored ${Math.round(fitScore)}%.` },
+          { name: 'Profile Match', passed: true, detail: scorePending ? 'Your profile is still being evaluated.' : `Your profile scored ${Math.round(fitScore)}%.` },
           { name: 'Compensation', passed: false, detail: `Your desired compensation ($${desiredCompensation.toLocaleString()}/month) exceeds the budget for this position.` },
         ],
       })
@@ -321,7 +329,7 @@ export async function POST(
       recruiterName: position.recruiter.name ?? position.recruiter.email,
       candidateName,
       positionTitle: position.title,
-      fitScore: Math.round(fitScore),
+      fitScore: scorePending ? null : Math.round(fitScore),
       link: `${baseUrl}/candidates/${candidate.id}`,
     })
     await sendEmailViaSystemGmail({ to: position.recruiter.email, subject, html })
@@ -350,7 +358,7 @@ export async function POST(
 
   return NextResponse.json({
     rejected: false,
-    fitScore: Math.round(fitScore),
+    fitScore: scorePending ? null : Math.round(fitScore),
     message: 'Your application has been submitted successfully!',
   })
 }

@@ -142,20 +142,52 @@ function fitInputsHash(prompt: string, candidate: ScoringCandidate): string {
     .digest('hex')
 }
 
-function num(v: unknown): number {
-  return typeof v === 'number' && Number.isFinite(v) ? v : 0
+// Model output values may be numbers or numeric text ("72", "72%", " 72.5 "); anything else is invalid
+export function parseScore(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  if (typeof v === 'string') {
+    const m = v.trim().match(/^(-?\d+(?:\.\d+)?)\s*%?$/)
+    if (m) return Number(m[1])
+  }
+  return null
 }
 function strs(v: unknown, max = 10): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()).slice(0, max) : []
 }
 
-function normalizeResult(raw: Record<string, unknown>): FitScoreResult {
+// Same weights as the rubric in SYSTEM_PROMPT
+export const FIT_WEIGHTS = { technical: 0.4, seniority: 0.25, domain: 0.2, communication: 0.15 } as const
+export function overallFromDimensions(d: { technical: number; seniority: number; domain: number; communication: number }): number {
+  return Math.round((d.technical * FIT_WEIGHTS.technical + d.seniority * FIT_WEIGHTS.seniority + d.domain * FIT_WEIGHTS.domain + d.communication * FIT_WEIGHTS.communication) * 10) / 10
+}
+
+export class FitScoreFailedError extends Error {
+  constructor(reason: string) { super(reason); this.name = 'FitScoreFailedError' }
+}
+
+// Validates a model result. The overall is recomputed from the dimensions when missing, invalid, or 0 while
+// some dimension is > 0. Without a usable overall AND all four dimensions → null (a failed score: never stored).
+export function normalizeResult(raw: Record<string, unknown> | null | undefined): FitScoreResult | null {
+  if (!raw || typeof raw !== 'object') return null
+  const dims = {
+    technical: parseScore(raw.technicalFitScore),
+    seniority: parseScore(raw.seniorityFitScore),
+    domain: parseScore(raw.domainFitScore),
+    communication: parseScore(raw.communicationFitScore),
+  }
+  const allDims = Object.values(dims).every((x) => x != null)
+  const anyDimPositive = Object.values(dims).some((x) => x != null && x > 0)
+  let overall = parseScore(raw.fitScore)
+  if (overall == null || overall < 0 || overall > 100 || (overall === 0 && anyDimPositive)) {
+    if (!allDims) return null
+    overall = overallFromDimensions(dims as { technical: number; seniority: number; domain: number; communication: number })
+  }
   return {
-    fitScore: num(raw.fitScore),
-    technicalFitScore: num(raw.technicalFitScore),
-    seniorityFitScore: num(raw.seniorityFitScore),
-    domainFitScore: num(raw.domainFitScore),
-    communicationFitScore: num(raw.communicationFitScore),
+    fitScore: overall,
+    technicalFitScore: dims.technical ?? 0,
+    seniorityFitScore: dims.seniority ?? 0,
+    domainFitScore: dims.domain ?? 0,
+    communicationFitScore: dims.communication ?? 0,
     fitSummary: typeof raw.fitSummary === 'string' ? raw.fitSummary : '',
     fitStrengths: strs(raw.fitStrengths),
     fitGaps: strs(raw.fitGaps),
@@ -185,24 +217,35 @@ export async function getOrComputeFitScore(
   const cached = await db.fitScoreCache.findUnique({
     where: { candidateId_positionId_inputsHash: { candidateId, positionId, inputsHash } },
   })
-  if (cached) return normalizeResult(cached.result as Record<string, unknown>)
+  // A cached row that doesn't validate (stored before results were checked) is ignored and recomputed
+  const cachedResult = cached ? normalizeResult(cached.result as Record<string, unknown>) : null
+  if (cachedResult) return cachedResult
   // cacheOnly: report whether a current score exists without spending an AI call
   if (opts.cacheOnly) return null
 
   const full = await withCvText(prompt, candidate.cvDriveId)
   const raw = await callClaudeJSON<Record<string, unknown>>(full.prompt, 'SMART', SYSTEM_PROMPT, { temperature: 0 })
-  const result = addNote(normalizeResult(raw), full.note)
+  const normalized = normalizeResult(raw)
+  // Failed score (no usable overall nor dimensions): never cached or stored
+  if (!normalized) throw new FitScoreFailedError('the AI response had no usable fit score')
+  const result = addNote(normalized, full.note)
 
   try {
-    await db.fitScoreCache.create({
-      data: { candidateId, positionId, inputsHash, result: result as unknown as Prisma.InputJsonValue, model: MODELS.SMART },
-    })
+    if (cached) {
+      // Invalid legacy row with the same inputs: replace it
+      await db.fitScoreCache.update({ where: { id: cached.id }, data: { result: result as unknown as Prisma.InputJsonValue, model: MODELS.SMART, promptVersion: FIT_PROMPT_VERSION } })
+    } else {
+      await db.fitScoreCache.create({
+        data: { candidateId, positionId, inputsHash, result: result as unknown as Prisma.InputJsonValue, model: MODELS.SMART, promptVersion: FIT_PROMPT_VERSION },
+      })
+    }
   } catch {
     // A concurrent scoring stored the same inputs first: use that row so both callers agree
     const winner = await db.fitScoreCache.findUnique({
       where: { candidateId_positionId_inputsHash: { candidateId, positionId, inputsHash } },
     })
-    if (winner) return normalizeResult(winner.result as Record<string, unknown>)
+    const w = winner ? normalizeResult(winner.result as Record<string, unknown>) : null
+    if (w) return w
   }
   return result
 }
@@ -222,7 +265,9 @@ export async function fitPromptAndHash(candidateId: string, target: PositionLike
 export async function runFitPrompt(built: { prompt: string; cvDriveId: string | null }): Promise<FitScoreResult> {
   const full = await withCvText(built.prompt, built.cvDriveId)
   const raw = await callClaudeJSON<Record<string, unknown>>(full.prompt, 'SMART', SYSTEM_PROMPT, { temperature: 0 })
-  return addNote(normalizeResult(raw), full.note)
+  const normalized = normalizeResult(raw)
+  if (!normalized) throw new FitScoreFailedError('the AI response had no usable fit score')
+  return addNote(normalized, full.note)
 }
 
 async function numberSetting(key: string, fallback: number): Promise<number> {
@@ -369,20 +414,35 @@ export async function applyFitResult(candidatePositionId: string, result: FitSco
       fitStrengths: result.fitStrengths,
       fitGaps: result.fitGaps,
       fitScoredAt: new Date(),
+      fitPromptVersion: FIT_PROMPT_VERSION,
       strongestRoles: result.strongestRoles,
     },
   })
 }
 
-export async function scoreCandidateForPosition(candidatePositionId: string): Promise<void> {
+export type ScoreOutcome = { ok: true; fitScore: number } | { ok: false; reason: string }
+
+// Scores a candidate-position and stores the result. A failed score is never stored (the previous score, if any,
+// is kept) and is logged with the candidate-position ID and the reason.
+export async function scoreCandidateForPosition(candidatePositionId: string): Promise<ScoreOutcome> {
   const cp = await db.candidatePosition.findFirst({
     where: { id: candidatePositionId },
     include: { candidate: true },
   })
-  if (!cp) return
+  if (!cp) return { ok: false, reason: 'candidate-position not found' }
 
-  const result = await getOrComputeFitScore(cp.candidateId, cp.positionId)
-  if (!result) return
+  let result: FitScoreResult | null
+  try {
+    result = await getOrComputeFitScore(cp.candidateId, cp.positionId)
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'unknown error'
+    console.error(`[fit-scorer] Scoring failed for candidatePosition ${candidatePositionId}: ${reason}`)
+    return { ok: false, reason }
+  }
+  if (!result) {
+    console.error(`[fit-scorer] Scoring failed for candidatePosition ${candidatePositionId}: candidate or position not found`)
+    return { ok: false, reason: 'candidate or position not found' }
+  }
 
   await applyFitResult(candidatePositionId, result)
 
@@ -401,4 +461,5 @@ export async function scoreCandidateForPosition(candidatePositionId: string): Pr
       suggestedPositionReason: match?.reason ?? null,
     },
   })
+  return { ok: true, fitScore: result.fitScore }
 }

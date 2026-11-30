@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { markPendingScore, retryPortalScoring } from '@/lib/portal-pending-score'
 import { cvTextForParser } from '@/lib/cv-parser'
 import { fillCvExperienceFromDrive } from '@/lib/cv-experience'
 import { START_AVAILABILITY_VALUES } from '@/lib/start-availability'
@@ -224,15 +225,22 @@ export async function POST(
   }
 
   // Fit score check
-  await scoreCandidateForPosition(cp.id)
-  const scored = await db.candidatePosition.findUnique({ where: { id: cp.id } })
+  const scoreOutcome = await scoreCandidateForPosition(cp.id)
 
   const thresholdSetting = await db.systemSettings.findUnique({ where: { key: 'VENDOR_MIN_FIT_SCORE' } })
   const globalThreshold = thresholdSetting ? parseFloat(thresholdSetting.value) : 70
   const threshold = position.vendorMinFitScore ?? globalThreshold
 
-  const fitScore = scored?.fitScore ?? 0
-  if (fitScore < threshold) {
+  // A failed score never rejects: the submission is kept as "Pending score" and retried in the background;
+  // the minimum-score rule is applied once there is a real score
+  const scorePending = !scoreOutcome.ok
+  if (!scoreOutcome.ok) {
+    console.error(`[refer] Fit scoring failed for candidatePosition ${cp.id}: ${scoreOutcome.reason} — kept as Pending score`)
+    await markPendingScore(cp.id, scoreOutcome.reason)
+    retryPortalScoring(cp.id, { threshold, source: 'refer' })
+  }
+  const fitScore = scoreOutcome.ok ? scoreOutcome.fitScore : 0
+  if (!scorePending && fitScore < threshold) {
     await db.candidatePosition.delete({ where: { id: cp.id } })
     await db.candidate.delete({ where: { id: candidate.id } })
     await trashDriveFileQuietly(cvDriveId, 'refer')
