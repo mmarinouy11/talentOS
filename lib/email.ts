@@ -320,7 +320,8 @@ export async function sendEmail({
     await db.emailLog.create({
       data: { to, subject, template, status: 'sent', candidateId, candidatePositionId, interviewId, sentById },
     })
-    if (candidatePositionId) await autoMoveToContacted(candidatePositionId, sentById ?? userId)
+    // Rejection emails never move the candidate to Contacted; other candidate emails (e.g. scheduling) do
+    if (candidatePositionId && !NO_AUTO_CONTACT_TEMPLATES.has(template)) await autoMoveToContacted(candidatePositionId, sentById ?? userId)
     return { success: true }
   } catch (err) {
     const isExpired = err instanceof GmailTokenExpiredError
@@ -333,6 +334,9 @@ export async function sendEmail({
     return { success: false, error: errorMsg, gmailExpired: isExpired }
   }
 }
+
+// Email templates that never trigger the Applied → Contacted auto-move
+const NO_AUTO_CONTACT_TEMPLATES = new Set(['rejection'])
 
 // A recruiter emailed the candidate from TalentOS: an ACTIVE candidate-position still at APPLIED moves to CONTACTED
 // (never backwards, never from any other stage). Best-effort: never fails the send.

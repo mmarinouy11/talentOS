@@ -135,7 +135,7 @@ Import from `lib/anthropic.ts`:
 ## Contacted stage & outreach
 
 - `Stage.CONTACTED` between APPLIED and SCREENING (optional: Applied → Screening stays allowed; portals still enter at Applied). Badge cream/charcoal (`StageBadge`), in MoveStageModal, stage route, filters, interview display
-- Auto-move: `autoMoveToContacted()` (lib/email.ts) after every successful `sendEmail()` with a candidatePositionId: ACTIVE + APPLIED → CONTACTED with StageHistory "Auto: email sent to candidate" by the sender; never from any other stage
+- Auto-move: `autoMoveToContacted()` (lib/email.ts) after every successful `sendEmail()` with a candidatePositionId, except rejection emails (`NO_AUTO_CONTACT_TEMPLATES`): ACTIVE + APPLIED → CONTACTED with StageHistory "Auto: email sent to candidate" by the sender; never from any other stage
 - Close reasons: `StageHistory.reason` (NO_RESPONSE / NOT_INTERESTED, `lib/stage-reasons.ts`), quick-picks in MoveStageModal when rejecting / putting on hold / dropping from Applied or Contacted; notes stay free text
 - Reports: Contacted counted inside Applied ("Pipeline") in the weekly pipeline report email and /reports/pipeline (web/preview/print/cron), Account Status (funnel/breakdown/time in stage) and org Time in Stage (lib/analytics); home snapshot counts it with Pipeline; "No next step" excludes it
 - Outreach (informational, NOT in achievement), `computeOutreach()` in `lib/outreach-metrics.ts`, shared by Recruiter Performance ("Outreach (info)" columns: Contacted, Response, → Screening, Avg response) and the weekly recruiter email ("Outreach (info, not scored)" block + overdue list); also counts as activity for the email; definitions in `recruiterCalculationNotes()`
