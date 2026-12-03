@@ -88,6 +88,7 @@ function MultiSelectDropdown({
 
 const STAGE_LABELS: Record<Stage, string> = {
   APPLIED: 'Applied',
+  CONTACTED: 'Contacted',
   SCREENING: 'Screening',
   TECHNICAL_INTERVIEW: 'Technical',
   MANAGER_INTERVIEW: 'Manager Interview',
@@ -100,6 +101,7 @@ const STAGE_LABELS: Record<Stage, string> = {
 
 const STAGE_FILTER_LABELS: Record<Stage, string> = {
   APPLIED: 'Applied',
+  CONTACTED: 'Contacted',
   SCREENING: 'Screening',
   TECHNICAL_INTERVIEW: 'Technical Interview',
   MANAGER_INTERVIEW: 'Manager Interview',
@@ -408,7 +410,7 @@ export function PositionCandidatesPanel({ positionId, positionTitle = '', positi
   }, [rows])
 
   const uniqueStages = useMemo(() => {
-    const order: Stage[] = ['APPLIED','SCREENING','TECHNICAL_INTERVIEW','MANAGER_INTERVIEW','CLIENT_INTERVIEW','OFFER','HIRED','REJECTED','WITHDRAWN']
+    const order: Stage[] = ['APPLIED','CONTACTED','SCREENING','TECHNICAL_INTERVIEW','MANAGER_INTERVIEW','CLIENT_INTERVIEW','OFFER','HIRED','REJECTED','WITHDRAWN']
     const set = new Set(rows.map((cp) => cp.stage))
     return order.filter((s) => set.has(s))
   }, [rows])

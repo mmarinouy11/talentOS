@@ -68,7 +68,7 @@ const realEmail = (e: string | null) => (e && e.trim() && !fakeEmailKind(e) ? e.
 
 const STAGE_RANK: Record<Stage, number> = {
   REJECTED: -1, WITHDRAWN: -1,
-  APPLIED: 0, SCREENING: 1, TECHNICAL_INTERVIEW: 2, MANAGER_INTERVIEW: 3,
+  APPLIED: 0, CONTACTED: 0.5, SCREENING: 1, TECHNICAL_INTERVIEW: 2, MANAGER_INTERVIEW: 3,
   CLIENT_INTERVIEW: 4, OFFER: 5, HIRED: 6,
 }
 

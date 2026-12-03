@@ -31,6 +31,12 @@ interface RecruiterKPI {
   qualified: { count: number; requisition: number; proactive: number; perActivePosition: number | null; pace: number | null; target: number }
   timeToSubmission: { first: SlaAgg; shortlist: SlaAgg }
   techPassRate: { rate: number | null; advances: number; total: number }
+  // Informational only (not in achievement): lib/outreach-metrics.ts
+  outreach: {
+    contacted: number; withOutcome: number; inProgress: number; responded: number; forward: number; notInterested: number
+    responseRate: number | null; contactToScreening: number | null; avgDaysToResponse: number | null
+    awaitingOverdue: { cpId: string; positionId: string; candidateName: string; positionTitle: string; businessDays: number }[]
+  }
   // count is weighted: hires + redeployHires × redeployWeight
   closures: { count: number; hires: number; redeployHires: number; redeployWeight: number; target: number; stretch: number; isLowDemand: boolean; isNA: boolean }
   achievement: {
@@ -60,6 +66,7 @@ interface ReportData {
   metrics: RecruiterKPI[]
   targets: RecruiterTargets
   redeployWeight: number
+  followupDays: number
 }
 
 // Targets come from SystemSettings via the report API (Settings → Recruiter targets)
@@ -477,11 +484,19 @@ function ScorecardRow({ r, isCurrentMonth, open, onToggle }: { r: RecruiterKPI; 
             </div>
           )}
         </td>
+        {/* Outreach (info, not scored) */}
+        <td className="px-3 py-3 tabular-nums text-gray-700 border-l border-gray-100">
+          {r.outreach.contacted}
+          {r.outreach.inProgress > 0 && <div className="text-xs text-gray-400">{r.outreach.inProgress} in progress</div>}
+        </td>
+        <td className="px-3 py-3 tabular-nums text-gray-700">{r.outreach.responseRate != null ? `${r.outreach.responseRate}%` : <Dash />}</td>
+        <td className="px-3 py-3 tabular-nums text-gray-700">{r.outreach.contactToScreening != null ? `${r.outreach.contactToScreening}%` : <Dash />}</td>
+        <td className="px-3 py-3 tabular-nums text-gray-700">{r.outreach.avgDaysToResponse != null ? `${r.outreach.avgDaysToResponse} bd` : <Dash />}</td>
         <td className="px-3 py-3 text-gray-400">{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</td>
       </tr>
       {open && (
         <tr>
-          <td colSpan={11} className="px-4 py-4 bg-gray-50 border-b border-gray-100"><DrillDown r={r} /></td>
+          <td colSpan={15} className="px-4 py-4 bg-gray-50 border-b border-gray-100"><DrillDown r={r} /></td>
         </tr>
       )}
     </>
@@ -660,6 +675,7 @@ export default function RecruiterPerformancePage() {
                     <th rowSpan={2} className={`${th} ${hdrEdge} text-left align-bottom`} title={`Passed ÷ (passed + failed) tech evaluations of recruiter-screened candidates, one per candidate; target ≥${data.targets.techQualityMin}%`}>Tech Quality · {data.targets.weights.tech}%</th>
                     <th rowSpan={2} className={`${th} ${hdrEdge} text-left align-bottom`}>Closures · {data.targets.weights.closures}%</th>
                     <th rowSpan={2} className={`${th} ${hdrEdge} text-left align-bottom`} title="Weighted KPI attainment, each capped at 100%">Achievement</th>
+                    <th colSpan={4} className={`${th} text-center border-b border-gray-200 border-l border-l-gray-100`} title="Informational only: not weighted and not part of the achievement %">Outreach (info)</th>
                     <th rowSpan={2} className={`${th} ${hdrEdge}`} />
                   </tr>
                   <tr className="bg-gray-50">
@@ -668,6 +684,10 @@ export default function RecruiterPerformancePage() {
                     <th className={`${th} ${hdrEdge} text-right border-r border-r-gray-100`} title="Headcount of assigned positions minus hired">Open HC</th>
                     <th className={`${th} ${hdrEdge} text-left`}>{slaLabels(data.targets).first}</th>
                     <th className={`${th} ${hdrEdge} text-left`} title={`Partial credit: share of ${data.targets.shortlistCount} qualified within ${data.targets.shortlistDays} business days`}>{slaLabels(data.targets).shortlist}</th>
+                    <th className={`${th} ${hdrEdge} text-left border-l border-l-gray-100`} title="Candidate-positions that entered Contacted this month">Contacted</th>
+                    <th className={`${th} ${hdrEdge} text-left`} title="(Moved forward to Screening or beyond + closed as Not interested) ÷ contacted with an outcome">Response</th>
+                    <th className={`${th} ${hdrEdge} text-left`} title="Moved forward to Screening or beyond ÷ contacted with an outcome">→ Screening</th>
+                    <th className={`${th} ${hdrEdge} text-left`} title="Average business days from Contacted to the response">Avg response</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
@@ -689,7 +709,9 @@ export default function RecruiterPerformancePage() {
                       <td className="px-3 py-3 tabular-nums"><QualifiedSplit requisition={totals.qualified} proactive={totals.qualifiedProactive} /></td>
                       <td /><td /><td />
                       <td className="px-3 py-3 tabular-nums">{totals.closures}</td>
-                      <td /><td />
+                      <td />
+                      <td className="px-3 py-3 tabular-nums border-l border-gray-100">{data.metrics.reduce((n, m) => n + m.outreach.contacted, 0)}</td>
+                      <td /><td /><td /><td />
                     </tr>
                   </tfoot>
                 )}
@@ -702,7 +724,7 @@ export default function RecruiterPerformancePage() {
               <span className="text-[#2F2C29] font-medium">✓</span> met · <span className="text-amber-500">◐</span> close · <span className="text-gray-400">○</span> below · bd = business days (Mon–Fri) · <span className="underline underline-offset-2">How this is calculated</span>
             </summary>
             <ul className="mt-2 list-disc pl-5 space-y-0.5 max-w-4xl">
-              {recruiterCalculationNotes(data.targets, data.redeployWeight).map((n) => <li key={n}>{n}</li>)}
+              {recruiterCalculationNotes(data.targets, data.redeployWeight, data.followupDays).map((n) => <li key={n}>{n}</li>)}
             </ul>
           </details>
 

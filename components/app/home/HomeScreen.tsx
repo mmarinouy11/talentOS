@@ -150,7 +150,7 @@ function InterviewRow({ i }: { i: TodayInterview }) {
 
 type ReadyBulkUpload = { id: string; label: string; totalFiles: number; createdBy: string }
 
-export function HomeScreen({ data, bulkUploads = [] }: { data: HomeData; bulkUploads?: ReadyBulkUpload[] }) {
+export function HomeScreen({ data, bulkUploads = [], showOwner = false }: { data: HomeData; bulkUploads?: ReadyBulkUpload[]; showOwner?: boolean }) {
   const waitingCount = data.waiting.internal.length + data.waiting.client.length
   const stalledCandidates = data.stalled.reduce((n, g) => n + g.count, 0)
   // Upcoming and past-without-decision first; interviews decided today collapse at the bottom
@@ -238,6 +238,30 @@ export function HomeScreen({ data, bulkUploads = [] }: { data: HomeData; bulkUpl
                           </ul>
                         }
                       />
+                    ))}
+                  />
+                </Table>
+              </Group>
+
+              <Group
+                title="Awaiting response"
+                count={data.awaitingResponse.items.length}
+                subtitle={`Contacted, waiting for the candidate's answer · follow up after ${data.awaitingResponse.followupDays} business days${data.awaitingResponse.items.some((i) => i.overdue) ? ` · ${data.awaitingResponse.items.filter((i) => i.overdue).length} overdue` : ''}`}
+                empty="Nobody waiting for a response"
+              >
+                <Table headers={showOwner ? ['Candidate', 'Position', 'Owner', 'Waiting'] : ['Candidate', 'Position', 'Waiting']}>
+                  <LimitedRows
+                    limit={LIST_LIMIT}
+                    colSpan={showOwner ? 4 : 3}
+                    rows={data.awaitingResponse.items.map((a) => (
+                      <tr key={a.cpId} className={tr}>
+                        <td className={td}><CandCell positionId={a.positionId} cpId={a.cpId} name={a.candidateName} /></td>
+                        <td className={td}><PosCell title={a.positionTitle} client={a.client} /></td>
+                        {showOwner && <td className={`${td} text-gray-600 whitespace-nowrap`}>{a.ownerName ?? '—'}</td>}
+                        <td className={`${td} whitespace-nowrap ${a.overdue ? 'font-medium text-amber-600' : 'text-gray-500'}`} title={a.overdue ? 'Follow up: past the follow-up window' : undefined}>
+                          {a.businessDays} bd{a.overdue ? ' · follow up' : ''}
+                        </td>
+                      </tr>
                     ))}
                   />
                 </Table>

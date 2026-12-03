@@ -1,5 +1,7 @@
 import { getRedeploymentHireWeight } from './redeployment-hire'
 import { getRecruiterTargets, type RecruiterTargets } from './recruiter-targets'
+import { computeOutreach, emptyOutreach } from './outreach-metrics'
+import { getContactedFollowupDays } from './contacted-settings'
 import { db } from './db'
 import { addBusinessDays, businessDaysBetween, elapsedBusinessDays } from './business-days'
 import type { PositionStatus } from '@prisma/client'
@@ -72,6 +74,7 @@ export async function computeRecruiterPerformance(monthArg?: string | null, now:
   const isCurrentMonth = month === currentMonth
   const { start: monthStart, end: monthEnd } = monthBounds(month)
   const T: RecruiterTargets = await getRecruiterTargets()
+  const followupDays = await getContactedFollowupDays()
   const totalBD = businessDaysBetween(monthStart, monthEnd)
   const elapsedBD = isCurrentMonth ? Math.max(1, businessDaysBetween(monthStart, now)) : totalBD
   const recruiters = await db.user.findMany({
@@ -334,6 +337,9 @@ export async function computeRecruiterPerformance(monthArg?: string | null, now:
   `
   const activePositionsMap = new Map(activePositionsRaw.map((r) => [r.recruiterId, Number(r.cnt)]))
 
+  // Outreach (informational, not in achievement)
+  const outreachMap = await computeOutreach(monthStart, monthEnd, now, followupDays)
+
   // === Build per-recruiter metrics ===
   const metrics = recruiters.map((recruiter) => {
     const rid = recruiter.id
@@ -495,6 +501,7 @@ export async function computeRecruiterPerformance(monthArg?: string | null, now:
         shortlist: shortAgg,
       },
       techPassRate: { rate: techPassRate, advances: techAdvances, total: techTotal },
+      outreach: outreachMap.get(rid) ?? emptyOutreach(),
       closures: { count: closureCount, hires: normalHires, redeployHires, redeployWeight, target: closureTarget, stretch: T.closuresStretch, isLowDemand: closureIsLowDemand, isNA: closureIsNA },
       achievement: {
         score: achievementScore,
@@ -551,6 +558,7 @@ export async function computeRecruiterPerformance(monthArg?: string | null, now:
     metrics,
     targets: T,
     redeployWeight,
+    followupDays,
     generatedAt: new Date().toISOString(),
   }
 }

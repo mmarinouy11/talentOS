@@ -30,7 +30,9 @@ async function isEnabled(): Promise<boolean> {
 // Activity in month to date: qualified candidates, submissions (candidates added), interviews or closures
 export function hasMonthActivity(m: RecruiterMetrics): boolean {
   const a = m.activity
+  // Outreach counts too: contacted this month, or candidates still awaiting a response
   return m.qualified.count > 0 || a.manual + a.direct + a.partner + a.redeployment > 0 || a.interviewsScheduled > 0 || m.drillDown.closuresList.length > 0
+    || m.outreach.contacted > 0 || m.outreach.awaitingOverdue.length > 0
 }
 
 // ── Rendering (email-safe inline HTML; charcoal / cream / lime, no green) ──
@@ -60,6 +62,24 @@ function startOfWeek(now: Date): Date {
   const dow = (d.getDay() + 6) % 7 // Monday = 0
   d.setDate(d.getDate() - dow)
   return d
+}
+
+// "Outreach (info, not scored)": same values as the report's Outreach columns (lib/outreach-metrics.ts)
+function outreachBlock(m: RecruiterMetrics, followupDays: number): string {
+  const o = m.outreach
+  const cell = (label: string, value: string) => `<td style="padding:8px 10px;font-size:12px;color:${C.charcoal};"><span style="display:block;color:${C.muted};font-size:11px;">${esc(label)}</span><strong>${esc(value)}</strong></td>`
+  const pct = (v: number | null) => (v == null ? '—' : `${v}%`)
+  const overdue = o.awaitingOverdue.map((x) => `<li>${esc(x.candidateName)} · ${esc(x.positionTitle)} · ${x.businessDays} business days</li>`).join('')
+  return `
+    <p style="margin:22px 0 6px 0;font-size:13px;font-weight:bold;color:${C.charcoal};text-transform:uppercase;letter-spacing:0.04em;">Outreach (info, not scored)</p>
+    <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;background:${C.cream};border-radius:8px;"><tr>
+      ${cell('Contacted', `${o.contacted}${o.inProgress > 0 ? ` (${o.inProgress} in progress)` : ''}`)}
+      ${cell('Response rate', pct(o.responseRate))}
+      ${cell('Contact → Screening', pct(o.contactToScreening))}
+      ${cell('Avg days to response', o.avgDaysToResponse == null ? '—' : `${o.avgDaysToResponse} bd`)}
+    </tr></table>
+    <p style="margin:8px 0 4px 0;font-size:12px;color:${C.charcoal};">Awaiting response for more than ${followupDays} business days: <strong>${o.awaitingOverdue.length}</strong>${o.awaitingOverdue.length > 0 ? ' — follow up:' : ''}</p>
+    ${overdue ? `<ul style="margin:0;padding-left:18px;font-size:13px;color:${C.charcoal};line-height:1.6;">${overdue}</ul>` : ''}`
 }
 
 export function renderRecruiterEmail(m: RecruiterMetrics, data: RecruiterPerformanceData, now: Date = new Date()): { subject: string; html: string } {
@@ -132,11 +152,12 @@ export function renderRecruiterEmail(m: RecruiterMetrics, data: RecruiterPerform
         ${metricRows}
       </table>
       <p style="margin:8px 0 0 0;font-size:11px;color:${C.muted};">✓ Met = target reached · ◐ Close = within 20% of the target${data.isCurrentMonth ? ' or on pace' : ''} · ○ Below · bd = business days (Mon–Fri)</p>
+      ${outreachBlock(m, data.followupDays)}
       ${list('First submission pending or late', posItems, 'None — every assigned position has its first submission on time.')}
       ${list('Qualified candidates this week', qItems, 'None yet this week.')}
       ${list('Closures this month', cItems, 'No closures yet this month.')}
       <p style="margin:26px 0 4px 0;font-size:11px;font-weight:bold;color:${C.muted};text-transform:uppercase;letter-spacing:0.04em;">How this is calculated</p>
-      <ul style="margin:0;padding-left:16px;font-size:11px;color:${C.muted};line-height:1.5;">${recruiterCalculationNotes(T, data.redeployWeight).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+      <ul style="margin:0;padding-left:16px;font-size:11px;color:${C.muted};line-height:1.5;">${recruiterCalculationNotes(T, data.redeployWeight, data.followupDays).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
       ${home !== '/' ? `<p style="margin:26px 0 0 0;"><a href="${esc(home)}" style="display:inline-block;background:${C.charcoal};color:${C.lime};font-weight:bold;font-size:13px;padding:10px 18px;border-radius:6px;text-decoration:none;">Open TalentOS</a></p>` : ''}
     </div>
   </div>

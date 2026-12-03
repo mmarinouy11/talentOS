@@ -132,6 +132,15 @@ Import from `lib/anthropic.ts`:
 - Debug page: `/settings/email-test` (ADMIN-only client page) + `POST /api/settings/email-test`
 - nixpacks.toml: `nixPkgs = ["poppler_utils"]` required for pdftoppm in Railway production
 
+## Contacted stage & outreach
+
+- `Stage.CONTACTED` between APPLIED and SCREENING (optional: Applied → Screening stays allowed; portals still enter at Applied). Badge cream/charcoal (`StageBadge`), in MoveStageModal, stage route, filters, interview display
+- Auto-move: `autoMoveToContacted()` (lib/email.ts) after every successful `sendEmail()` with a candidatePositionId, except rejection emails (`NO_AUTO_CONTACT_TEMPLATES`): ACTIVE + APPLIED → CONTACTED with StageHistory "Auto: email sent to candidate" by the sender; never from any other stage
+- Close reasons: `StageHistory.reason` (NO_RESPONSE / NOT_INTERESTED, `lib/stage-reasons.ts`), quick-picks in MoveStageModal when rejecting / putting on hold / dropping from Applied or Contacted; notes stay free text
+- Reports: Contacted counted inside Applied ("Pipeline") in the weekly pipeline report email and /reports/pipeline (web/preview/print/cron), Account Status (funnel/breakdown/time in stage) and org Time in Stage (lib/analytics); home snapshot counts it with Pipeline; "No next step" excludes it
+- Outreach (informational, NOT in achievement), `computeOutreach()` in `lib/outreach-metrics.ts`, shared by Recruiter Performance ("Outreach (info)" columns: Contacted, Response, → Screening, Avg response) and the weekly recruiter email ("Outreach (info, not scored)" block + overdue list); also counts as activity for the email; definitions in `recruiterCalculationNotes()`
+- CONTACTED_FOLLOWUP_DAYS (default 5 business days, `lib/contacted-settings.ts`, /settings). Home "Awaiting response" (recruiters see their own, ADMINs all with Owner), overdue highlighted amber
+
 ## Pipeline Insights
 
 - Position-level: `POST /api/positions/[id]/generate-insights` — requires ≥2 interviews with feedback; calls Claude SMART; saves to Position fields (insightsSummary, insightsCommonStrengths, insightsCommonConcerns, insightsBottleneckStage, insightsRecommendation, insightsGeneratedAt)
@@ -215,6 +224,11 @@ Import from `lib/anthropic.ts`:
 - Report logic in `lib/recruiter-performance.ts` (`computeRecruiterPerformance(month?)`), shared by `GET /api/reports/recruiter-performance` (ADMIN) and the weekly email; response includes `targets`
 - Targets (`lib/recruiter-targets.ts`, `getRecruiterTargets()`, seeded never overwritten, /settings group "Recruiter targets"): RECRUITER_QUALIFIED_TARGET 30, RECRUITER_FIRST_SUBMISSION_DAYS 3, RECRUITER_SHORTLIST_COUNT 3, RECRUITER_SHORTLIST_DAYS 5, RECRUITER_TECH_QUALITY_MIN 60, RECRUITER_CLOSURES_TARGET 3 (capped by open headcount; low demand below it), RECRUITER_CLOSURES_STRETCH 4, weights RECRUITER_WEIGHT_QUALIFIED 25 / _TIME_TO_SUBMISSION 25 / _TECH_QUALITY 20 / _CLOSURES 30 saved together via `PATCH /api/settings/recruiter-weights` (must sum 100; single-key PATCH rejected). Report headers, cells, tooltips and achievement all use them (`TargetsCtx` on the page)
 - Weekly email `lib/recruiter-weekly-email.ts`: Fridays 17:00 America/Montevideo (`lib/recruiter-weekly-cron.ts`, instrumentation.ts), RECRUITER_WEEKLY_EMAIL_ENABLED (default true). One email per active RECRUITER with month-to-date activity (`hasMonthActivity`: qualified / candidates added / interviews / closures), else skipped and logged; To = that recruiter, BCC = active ADMINs (`trySendEmailViaSystemGmail` `bcc`). Own row only: achievement, metrics vs target / pace / status / weight, first submission pending or late, qualified this week, closures (Redeploy ×W); links only to TalentOS home. Result per recruiter in RECRUITER_WEEKLY_LAST_SEND (hidden). "How this is calculated" notes from `recruiterCalculationNotes()` (`lib/recruiter-calculation-notes.ts`), shared by the email footer and the report legend. Report page `WeeklyEmailTools`: Preview email (`GET …/recruiter-performance/email-preview?recruiterId=`), Send preview to me (`POST …/email-preview/send`, only to the admin, no BCC), Last weekly send line
+
+## Training
+
+- /training (every logged-in user; sidebar bottom "Training" with a book icon): `TrainingView` (search, index Start here / Pages / Process / Automatic, URL hash per section, "More on … →" links). ALL content in `lib/training-content.ts`; the Recruiter targets section is generated from `recruiterCalculationNotes()` with current settings
+- RULE: Whenever a user-facing feature changes, update lib/training-content.ts in the same commit.
 
 ## Backlog
 

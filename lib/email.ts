@@ -320,6 +320,8 @@ export async function sendEmail({
     await db.emailLog.create({
       data: { to, subject, template, status: 'sent', candidateId, candidatePositionId, interviewId, sentById },
     })
+    // Rejection emails never move the candidate to Contacted; other candidate emails (e.g. scheduling) do
+    if (candidatePositionId && !NO_AUTO_CONTACT_TEMPLATES.has(template)) await autoMoveToContacted(candidatePositionId, sentById ?? userId)
     return { success: true }
   } catch (err) {
     const isExpired = err instanceof GmailTokenExpiredError
@@ -330,5 +332,29 @@ export async function sendEmail({
       data: { to, subject, template, status: 'failed', errorMsg, candidateId, candidatePositionId, interviewId, sentById },
     })
     return { success: false, error: errorMsg, gmailExpired: isExpired }
+  }
+}
+
+// Email templates that never trigger the Applied → Contacted auto-move
+const NO_AUTO_CONTACT_TEMPLATES = new Set(['rejection'])
+
+// A recruiter emailed the candidate from TalentOS: an ACTIVE candidate-position still at APPLIED moves to CONTACTED
+// (never backwards, never from any other stage). Best-effort: never fails the send.
+export async function autoMoveToContacted(candidatePositionId: string, movedById: string): Promise<boolean> {
+  try {
+    return await db.$transaction(async (tx) => {
+      const moved = await tx.candidatePosition.updateMany({
+        where: { id: candidatePositionId, stage: 'APPLIED', status: 'ACTIVE' },
+        data: { stage: 'CONTACTED', stageEnteredAt: new Date() },
+      })
+      if (moved.count === 0) return false
+      await tx.stageHistory.create({
+        data: { candidatePositionId, fromStage: 'APPLIED', toStage: 'CONTACTED', movedById, notes: 'Auto: email sent to candidate' },
+      })
+      return true
+    })
+  } catch (err) {
+    console.error(`[email] Auto-move to Contacted failed for candidatePosition ${candidatePositionId}:`, err instanceof Error ? err.message : err)
+    return false
   }
 }
