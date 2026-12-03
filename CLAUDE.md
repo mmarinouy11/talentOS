@@ -173,6 +173,11 @@ Import from `lib/anthropic.ts`:
 - Proactive backups: `POST /api/positions/[id]/backup` clones a REQUISITION (any status) into a PROACTIVE position with `sourcePositionId`; copies JD intelligence as-is (no re-parse), not candidates/partners/headcount. Detail page shows "Backup for" / "Backups" links
 - Backup modal option "Bring active candidates (N)" (default on): in the same transaction copies each ACTIVE CandidatePosition (stage, recruiter, fit scores, createdAt, stageEnteredAt) plus one StageHistory entry (null → stage, movedAt = stageEnteredAt); interviews/history stay on the original, which is not modified
 
+## Position cancellation
+
+- PATCH /api/positions/[id] → CANCELLED: ADMIN any position, RECRUITER only where `position.recruiterId` is them (403 otherwise); predefined reason required (`CANCELLATION_REASONS` in PositionForm: Fulfilled from other geo / Taken by another vendor / Budget cut / Other + text) + optional `cancelledNote`; stores `cancelledAt`, `cancelledById`. Changing a CANCELLED position to any other status is ADMIN-only (API + disabled select)
+- Recruiter cancellations email every active ADMIN (`trySendEmailViaSystemGmail`): position, client, recruiter, reason, note, link. Position page: "Cancelled by <name> on <date> — <reason>" + note
+
 ## Candidate Identity
 
 - `Candidate.email` is optional (`String? @unique`); `linkedinHandle` (`String? @unique`) is set from `linkedinUrl` on every write via `normalizeLinkedinHandle()` (`lib/linkedin.ts`)

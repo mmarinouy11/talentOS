@@ -106,6 +106,9 @@ export default async function PositionDetailPage({
   const initialVendors = assignedVendors.map((pv) => pv.vendor)
   const isProactive = position.type === 'PROACTIVE'
   const canConvert = isProactive && (isAdmin || currentUserId === position.recruiterId)
+  const cancelledByName = position.status === 'CANCELLED' && position.cancelledById
+    ? await db.user.findUnique({ where: { id: position.cancelledById }, select: { name: true, email: true } }).then((u) => u?.name ?? u?.email ?? null)
+    : null
 
   const [hoursBaseline, positionFunnel, positionTimeInStage, positionLeadTime, vendorMinSetting, directMinSetting] = await Promise.all([
     getMonthlyHoursBaseline(),
@@ -183,10 +186,13 @@ export default async function PositionDetailPage({
             <p className="text-xs text-gray-400 mt-1">Converted from proactive on {fmt(position.convertedAt)}</p>
           )}
           {position.status === 'CANCELLED' && (position.cancelledAt || position.cancelledReason) && (
-            <p className="text-sm text-red-600 mt-1">
-              Cancelled{position.cancelledAt ? ` on ${fmt(position.cancelledAt)}` : ''}
-              {position.cancelledReason ? ` · ${position.cancelledReason}` : ''}
-            </p>
+            <div className="mt-1 text-sm text-red-600">
+              <p>
+                Cancelled{cancelledByName ? ` by ${cancelledByName}` : ''}{position.cancelledAt ? ` on ${fmt(position.cancelledAt)}` : ''}
+                {position.cancelledReason ? ` — ${position.cancelledReason}` : ''}
+              </p>
+              {position.cancelledNote && <p className="text-xs text-gray-600 mt-0.5">Note: {position.cancelledNote}</p>}
+            </div>
           )}
         </div>
         <div className="flex items-center gap-2">

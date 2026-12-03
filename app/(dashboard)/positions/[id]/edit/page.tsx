@@ -43,6 +43,7 @@ export default async function EditPositionPage({
           users={users}
           mode="edit"
           isAdmin={isAdmin}
+          canCancel={isAdmin || position.recruiterId === (session.user as { id?: string }).id}
           defaultValues={{
             id: position.id,
             title: position.title,
