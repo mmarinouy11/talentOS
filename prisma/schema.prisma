@@ -266,6 +266,8 @@ model Position {
   createdAt               DateTime       @default(now())
   cancelledReason         String?        @db.Text
   cancelledAt             DateTime?
+  cancelledById           String?
+  cancelledNote           String?        @db.Text
   type                    PositionType   @default(REQUISITION)
   convertedAt             DateTime?
   sourcePositionId        String?
