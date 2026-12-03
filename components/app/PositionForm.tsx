@@ -78,7 +78,7 @@ interface PositionFormProps {
   }
   mode: 'create' | 'edit'
   isAdmin?: boolean
-  // ADMIN, or the position's assigned recruiter
+  // ADMIN or RECRUITER (any position)
   canCancel?: boolean
 }
 

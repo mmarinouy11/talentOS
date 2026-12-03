@@ -175,7 +175,7 @@ Import from `lib/anthropic.ts`:
 
 ## Position cancellation
 
-- PATCH /api/positions/[id] → CANCELLED: ADMIN any position, RECRUITER only where `position.recruiterId` is them (403 otherwise); predefined reason required (`CANCELLATION_REASONS` in PositionForm: Fulfilled from other geo / Taken by another vendor / Budget cut / Other + text) + optional `cancelledNote`; stores `cancelledAt`, `cancelledById`. Changing a CANCELLED position to any other status is ADMIN-only (API + disabled select)
+- PATCH /api/positions/[id] → CANCELLED: ADMIN and RECRUITER, any position (other roles 403); predefined reason required (`CANCELLATION_REASONS` in PositionForm: Fulfilled from other geo / Taken by another vendor / Budget cut / Other + text) + optional `cancelledNote`; stores `cancelledAt`, `cancelledById`. Changing a CANCELLED position to any other status is ADMIN-only (API + disabled select)
 - Recruiter cancellations email every active ADMIN (`trySendEmailViaSystemGmail`): position, client, recruiter, reason, note, link. Position page: "Cancelled by <name> on <date> — <reason>" + note
 
 ## Candidate Identity

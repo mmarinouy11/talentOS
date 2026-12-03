@@ -97,10 +97,11 @@ export async function PATCH(
 
   const userId = (session.user as { id?: string }).id ?? null
   const cancelling = parsed.data.status === 'CANCELLED' && existing.status !== 'CANCELLED'
-  // Cancel: ADMINs any position, RECRUITERs only positions they are the assigned (lead) recruiter of
+  // Cancel: ADMINs and RECRUITERs, any position
+  const role = (session.user as { role?: string }).role
   if (cancelling) {
-    if (!isAdmin && existing.recruiterId !== userId) {
-      return NextResponse.json({ error: 'Only an admin or the position\'s recruiter can cancel it' }, { status: 403 })
+    if (role !== 'ADMIN' && role !== 'RECRUITER') {
+      return NextResponse.json({ error: 'Only admins and recruiters can cancel a position' }, { status: 403 })
     }
     if (!parsed.data.cancelledReason) {
       return NextResponse.json({ error: 'cancelledReason is required when cancelling a position' }, { status: 400 })
