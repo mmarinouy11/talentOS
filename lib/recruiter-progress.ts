@@ -60,8 +60,7 @@ export function metricProgress(
     value: `${m.qualified.count}${m.qualified.proactive > 0 ? ` (${m.qualified.proactive} proactive)` : ''}`,
     expected: ctx.isCurrentMonth ? `~${expQ} expected so far (${T.qualified}/month)` : `${T.qualified}/month`,
     why: `${m.qualified.count} qualified so far vs ~${expQ} expected at this point of the month.`,
-    goal: ctx.isCurrentMonth
-      ? `Aim for ${Math.max(1, expQ - m.qualified.count)} more qualified candidate${Math.max(1, expQ - m.qualified.count) === 1 ? '' : 's'} next week to get back on track.`
+    goal: ctx.isCurrentMonth ? qualifiedGoal(expQ - m.qualified.count, T.qualified, ctx.totalBD)
       : `Aim for ${T.qualified} qualified candidates this month — about ${Math.ceil(T.qualified / 4)} a week.`,
   })
   const sla = (key: 'first' | 'shortlist', label: string, agg: ProgressInput['timeToSubmission']['first'], target: string) => {
@@ -91,7 +90,8 @@ export function metricProgress(
   const near = m.nearClose ?? 0
   // Not prorated; in the current month no status until half the business days have elapsed
   const tooEarly = ctx.isCurrentMonth && ctx.totalBD > 0 && ctx.elapsedBD / ctx.totalBD < 0.5
-  const cStatus: ProgressStatus = c.isNA || tooEarly ? 'na' : c.count >= c.target ? 'on_track' : c.count + near >= c.target ? 'close' : 'focus'
+  // Target already reached → On track at any point of the month
+  const cStatus: ProgressStatus = c.isNA ? 'na' : c.count >= c.target ? 'on_track' : tooEarly ? 'na' : c.count + near >= c.target ? 'close' : 'focus'
   out.push({
     key: 'closures', label: 'Closures', weight: T.weights.closures, status: cStatus,
     value: `${c.count} closure${c.count === 1 ? '' : 's'} so far${c.redeployHires > 0 ? ` (redeploy ×${c.redeployWeight})` : ''}${near > 0 ? ` · ${near} candidate${near === 1 ? '' : 's'} in Offer/Client stage` : ''}`,
@@ -102,4 +102,13 @@ export function metricProgress(
       : `Aim to get candidates to the client stage to reach ${c.target} closure${c.target === 1 ? '' : 's'} this month.`,
   })
   return out
+}
+
+// Weekly goal for "Where to focus": capped at one week's share of the monthly target (target × 5 ÷ business days
+// in the month, rounded up)
+function qualifiedGoal(gap: number, target: number, totalBD: number): string {
+  const weekly = Math.ceil((target * 5) / Math.max(1, totalBD))
+  const n = Math.max(1, gap)
+  if (n > weekly) return `Aim for ${weekly} more qualified candidate${weekly === 1 ? '' : 's'} next week to keep closing the gap to ${target} this month.`
+  return `Aim for ${n} more qualified candidate${n === 1 ? '' : 's'} next week to get back on track.`
 }
