@@ -4,7 +4,8 @@
 //   month is over)
 // - 1st submission / shortlist: on-time rate vs 100% (positions still in progress don't count)
 // - Tech quality: pass rate vs the threshold
-// - Closures: not prorated — so far vs the monthly target, with the near-close pipeline (Client interview / Offer)
+// - Closures: not prorated. Current month: "Not applicable yet" until 50% of the business days have elapsed;
+//   then on track ≥ target, close when so far + near-close pipeline (Client interview / Offer) reaches it, else focus
 // Status: on track (≥ expected/target), close (within 20%), focus (below). Neutral wording only.
 import type { RecruiterTargets } from './recruiter-targets'
 
@@ -29,8 +30,10 @@ export interface MetricProgress {
   expected: string
   status: ProgressStatus
   weight: number
-  // one neutral sentence for "Where to focus"
+  // one neutral sentence describing the gap (month-close email)
   why: string
+  // forward-looking goal for "Where to focus" (weekly email)
+  goal: string
 }
 
 function statusFor(value: number | null, expected: number): ProgressStatus {
@@ -57,6 +60,9 @@ export function metricProgress(
     value: `${m.qualified.count}${m.qualified.proactive > 0 ? ` (${m.qualified.proactive} proactive)` : ''}`,
     expected: ctx.isCurrentMonth ? `~${expQ} expected so far (${T.qualified}/month)` : `${T.qualified}/month`,
     why: `${m.qualified.count} qualified so far vs ~${expQ} expected at this point of the month.`,
+    goal: ctx.isCurrentMonth
+      ? `Aim for ${Math.max(1, expQ - m.qualified.count)} more qualified candidate${Math.max(1, expQ - m.qualified.count) === 1 ? '' : 's'} next week to get back on track.`
+      : `Aim for ${T.qualified} qualified candidates this month — about ${Math.ceil(T.qualified / 4)} a week.`,
   })
   const sla = (key: 'first' | 'shortlist', label: string, agg: ProgressInput['timeToSubmission']['first'], target: string) => {
     const value = agg.decided > 0 ? agg.attainment : null
@@ -66,6 +72,9 @@ export function metricProgress(
       value: agg.decided > 0 ? `${agg.attainment}% on time (${agg.met} of ${agg.decided})${agg.inProgress > 0 ? ` · ${agg.inProgress} in progress` : ''}` : (agg.inProgress > 0 ? `${agg.inProgress} in progress` : 'No positions due yet'),
       expected: target,
       why: `${agg.met} of ${agg.decided} positions decided this month met it (${agg.attainment ?? 0}%).`,
+      goal: key === 'first'
+        ? `Aim to submit a first qualified candidate on each new position within ${T.firstSubmissionDays} business days.`
+        : `Aim to reach ${T.shortlistCount} qualified candidates within ${T.shortlistDays} business days on your open positions.`,
     })
   }
   sla('first', `1st submission in ${T.firstSubmissionDays} bd`, m.timeToSubmission.first, `every position within ${T.firstSubmissionDays} business days`)
@@ -76,15 +85,21 @@ export function metricProgress(
     value: t.rate != null ? `${t.rate}% (${t.advances} of ${t.total} passed)` : 'No tech evaluations yet',
     expected: `≥ ${T.techQualityMin}%`,
     why: `${t.advances} of ${t.total} technical evaluations passed (${t.rate ?? 0}%) vs ${T.techQualityMin}% expected.`,
+    goal: `Aim for at least ${T.techQualityMin}% of your screened candidates to pass the technical round — a sharper check on the must-have skills during screening helps.`,
   })
   const c = m.closures
   const near = m.nearClose ?? 0
-  const cStatus: ProgressStatus = c.isNA ? 'na' : c.count >= c.target ? 'on_track' : c.count + near >= c.target ? 'close' : 'focus'
+  // Not prorated; in the current month no status until half the business days have elapsed
+  const tooEarly = ctx.isCurrentMonth && ctx.totalBD > 0 && ctx.elapsedBD / ctx.totalBD < 0.5
+  const cStatus: ProgressStatus = c.isNA || tooEarly ? 'na' : c.count >= c.target ? 'on_track' : c.count + near >= c.target ? 'close' : 'focus'
   out.push({
     key: 'closures', label: 'Closures', weight: T.weights.closures, status: cStatus,
     value: `${c.count} closure${c.count === 1 ? '' : 's'} so far${c.redeployHires > 0 ? ` (redeploy ×${c.redeployWeight})` : ''}${near > 0 ? ` · ${near} candidate${near === 1 ? '' : 's'} in Offer/Client stage` : ''}`,
     expected: c.isNA ? 'No open headcount' : `${c.target} this month${c.isLowDemand ? ' (low demand)' : ''}`,
     why: `${c.count} closure${c.count === 1 ? '' : 's'} so far vs ${c.target} this month${near > 0 ? `, with ${near} candidate${near === 1 ? '' : 's'} in Offer or Client stage` : ''}.`,
+    goal: near > 0
+      ? `Move your ${near} candidate${near === 1 ? '' : 's'} in Offer or Client stage forward to reach ${c.target} closure${c.target === 1 ? '' : 's'} this month.`
+      : `Aim to get candidates to the client stage to reach ${c.target} closure${c.target === 1 ? '' : 's'} this month.`,
   })
   return out
 }

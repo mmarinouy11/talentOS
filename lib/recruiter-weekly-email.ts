@@ -120,12 +120,13 @@ export function renderRecruiterEmail(m: RecruiterMetrics, data: RecruiterPerform
     ['offers', 'offer', 'offers'],
     ['hires', 'hire', 'hires'],
   ] as const).filter(([k]) => w.thisWeek[k] > 0).map(([k, one, many]) =>
-    `<strong>${w.thisWeek[k]}</strong> ${w.thisWeek[k] === 1 ? one : many} <span style="color:${C.muted};">${trend(w.thisWeek[k], w.lastWeek[k])} vs ${w.lastWeek[k]} last week</span>`)
+    // Trend only when up or equal; a lower week shows just the number
+    `<strong>${w.thisWeek[k]}</strong> ${w.thisWeek[k] === 1 ? one : many}${w.thisWeek[k] >= w.lastWeek[k] ? ` <span style="color:${C.muted};">${trend(w.thisWeek[k], w.lastWeek[k])} vs ${w.lastWeek[k]} last week</span>` : ''}`)
   const focus = progress.filter((p) => p.status === 'focus' || p.status === 'close')
     .sort((a, b) => (a.status === b.status ? b.weight - a.weight : a.status === 'focus' ? -1 : 1)).slice(0, 3)
   const body = [
     winsItems.length > 0 ? `${h("This week's wins")}${ul(winsItems)}` : '',
-    focus.length > 0 ? `${h('Where to focus')}${ul(focus.map((p) => `<strong>${esc(p.label)}</strong> — ${esc(p.why)}`))}` : '',
+    focus.length > 0 ? `${h('Where to focus')}${ul(focus.map((p) => `<strong>${esc(p.label)}</strong> — ${esc(p.goal)}`))}` : '',
     extras.tips.length > 0 ? `${h('Tips for next week')}${ul(extras.tips.map(esc))}` : '',
     `${h('Your month so far')}${metricTable(progress.map((p) => ({ ...p, weight: p.key === 'shortlist' ? null : p.weight })), ['So far', 'Expected / target', 'Status'])}`,
     outreachBlock(m, data.followupDays),
@@ -168,7 +169,7 @@ export function renderMonthCloseEmail(m: RecruiterMetrics, data: RecruiterPerfor
     scoreLine,
     highlights.length > 0 ? `${h("The month's highlights")}${ul(highlights)}` : '',
     `${h('Each metric vs target')}${metricTable(rows, ['Result', 'Target', 'Status'])}`,
-    focus.length > 0 ? `${h('Focus for the new month')}${ul(focus.map((p) => `<strong>${esc(p.label)}</strong> — ${esc(p.why)}`))}` : '',
+    focus.length > 0 ? `${h('Focus for the new month')}${ul(focus.map((p) => `<strong>${esc(p.label)}</strong> — ${esc(p.goal)}`))}` : '',
     notesBlock(data),
   ].join('\n')
   return { subject: `${name} — your recruiting month, ${month}`, html: frame(`${name} — your recruiting month`, `${month} · month close`, body) }
@@ -240,7 +241,7 @@ async function prepare(kind: RecruiterEmailKind, now: Date) {
       render: async (m: RecruiterMetrics) => {
         const facts = await detectRecruiterTips(m.id, data.targets, {
           followupDays: data.followupDays, minMatchScore: gos.minScore,
-          contactedOverdue: m.outreach.awaitingOverdue.map((o) => ({ positionTitle: o.positionTitle, candidateName: o.candidateName, businessDays: o.businessDays })),
+          contactedOverdue: m.outreach.awaitingOverdue.map((o) => ({ positionTitle: o.positionClient ? `${o.positionTitle} (${o.positionClient})` : o.positionTitle, candidateName: o.candidateName, businessDays: o.businessDays })),
         }, now).catch((err) => { console.error(`[recruiter-weekly] Tips failed for ${m.id}:`, err instanceof Error ? err.message : err); return [] })
         const tips = await phraseTips(facts)
         return renderRecruiterEmail(m, data, { wins: wins.get(m.id) ?? emptyWeekWins(), tips })
