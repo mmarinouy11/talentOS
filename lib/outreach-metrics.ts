@@ -25,7 +25,7 @@ export interface OutreachStats {
   contactToScreening: number | null // %
   avgDaysToResponse: number | null // business days
   // Currently in Contacted longer than CONTACTED_FOLLOWUP_DAYS business days (any contact date)
-  awaitingOverdue: { cpId: string; positionId: string; candidateName: string; positionTitle: string; businessDays: number }[]
+  awaitingOverdue: { cpId: string; positionId: string; candidateName: string; positionTitle: string; positionClient: string; businessDays: number }[]
 }
 
 const empty = (): OutreachStats => ({
@@ -79,7 +79,7 @@ export async function computeOutreach(monthStart: Date, monthEnd: Date, now: Dat
     where: { stage: 'CONTACTED', status: 'ACTIVE', candidate: { deletedAt: null }, position: { deletedAt: null } },
     select: {
       id: true, recruiterId: true, stageEnteredAt: true, positionId: true,
-      candidate: { select: { firstName: true, lastName: true } }, position: { select: { title: true } },
+      candidate: { select: { firstName: true, lastName: true } }, position: { select: { title: true, client: true } },
     },
   })
   for (const cp of current) {
@@ -87,7 +87,7 @@ export async function computeOutreach(monthStart: Date, monthEnd: Date, now: Dat
     if (bd < followupDays) continue
     get(cp.recruiterId).awaitingOverdue.push({
       cpId: cp.id, positionId: cp.positionId, candidateName: `${cp.candidate.firstName} ${cp.candidate.lastName}`.trim(),
-      positionTitle: cp.position.title, businessDays: bd,
+      positionTitle: cp.position.title, positionClient: cp.position.client, businessDays: bd,
     })
   }
 

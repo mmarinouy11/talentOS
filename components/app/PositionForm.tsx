@@ -78,15 +78,18 @@ interface PositionFormProps {
   }
   mode: 'create' | 'edit'
   isAdmin?: boolean
+  // ADMIN or RECRUITER (any position)
+  canCancel?: boolean
 }
 
-export function PositionForm({ users, defaultValues = {}, mode, isAdmin = false }: PositionFormProps) {
+export function PositionForm({ users, defaultValues = {}, mode, isAdmin = false, canCancel = isAdmin }: PositionFormProps) {
   const router = useRouter()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [pendingStatus, setPendingStatus] = useState<string | null>(null)
   const [cancelReason, setCancelReason] = useState<string>(CANCELLATION_REASONS[0])
   const [cancelCustom, setCancelCustom] = useState('')
+  const [cancelNote, setCancelNote] = useState('')
   const [statusValue, setStatusValue] = useState<string>(defaultValues.status ?? 'OPEN')
   const [typeValue, setTypeValue] = useState<PositionType>(defaultValues.type ?? 'REQUISITION')
   const isProactive = typeValue === 'PROACTIVE'
@@ -215,6 +218,7 @@ export function PositionForm({ users, defaultValues = {}, mode, isAdmin = false 
       payload.status = statusValue
       if (statusValue === 'CANCELLED') {
         payload.cancelledReason = cancelReason === 'Other' ? cancelCustom.trim() : cancelReason
+        if (cancelNote.trim()) payload.cancelledNote = cancelNote.trim()
       }
     }
 
@@ -445,9 +449,10 @@ export function PositionForm({ users, defaultValues = {}, mode, isAdmin = false 
               id="status"
               name="status"
               value={statusValue}
+              disabled={defaultValues.status === 'CANCELLED' && !isAdmin}
               onChange={(e) => {
                 const next = e.target.value
-                if (next === 'CANCELLED' && isAdmin) {
+                if (next === 'CANCELLED' && canCancel) {
                   setPendingStatus(next)
                 } else {
                   setStatusValue(next)
@@ -456,10 +461,14 @@ export function PositionForm({ users, defaultValues = {}, mode, isAdmin = false 
             >
               <option value="OPEN">Open</option>
               <option value="ON_HOLD">On Hold</option>
-              {isAdmin && <option value="CANCELLED">Cancelled</option>}
+              {(canCancel || defaultValues.status === 'CANCELLED') && <option value="CANCELLED">Cancelled</option>}
               <option value="FILLED">Filled</option>
               <option value="CLOSED">Closed</option>
             </Select>
+            {/* Reopening a cancelled position is ADMIN-only (also enforced by the API) */}
+            {defaultValues.status === 'CANCELLED' && !isAdmin && (
+              <p className="mt-1 text-xs text-gray-500">This position is cancelled. Only admins can reopen it.</p>
+            )}
           </div>
         )}
 
@@ -484,6 +493,14 @@ export function PositionForm({ users, defaultValues = {}, mode, isAdmin = false 
                   </label>
                 ))}
               </div>
+              <textarea
+                value={cancelNote}
+                onChange={(e) => setCancelNote(e.target.value)}
+                placeholder="Note (optional)"
+                rows={2}
+                maxLength={2000}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#8CF000]"
+              />
               {cancelReason === 'Other' && (
                 <input
                   type="text"

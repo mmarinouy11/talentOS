@@ -761,3 +761,19 @@ model SystemEmailTemplate {
   updatedById String?
   updatedBy   User?    @relation(fields: [updatedById], references: [id])
 }
+
+// One row per Anthropic API call (AI usage page): feature, model, tokens and estimated cost in USD
+model AiUsageLog {
+  id               String   @id @default(cuid())
+  createdAt        DateTime @default(now())
+  feature          String
+  model            String
+  inputTokens      Int
+  outputTokens     Int
+  cacheReadTokens  Int      @default(0)
+  cacheWriteTokens Int      @default(0)
+  costUsd          Float
+
+  @@index([createdAt])
+  @@index([feature, createdAt])
+}

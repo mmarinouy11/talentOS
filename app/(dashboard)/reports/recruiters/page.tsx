@@ -3,6 +3,7 @@
 import { Fragment, useState, useEffect, useCallback, useMemo, createContext, useContext, type ReactNode } from 'react'
 import type { RecruiterTargets } from '@/lib/recruiter-targets'
 import { recruiterCalculationNotes } from '@/lib/recruiter-calculation-notes'
+import { metricProgress, PROGRESS_LABEL, type MetricProgress, type ProgressStatus } from '@/lib/recruiter-progress'
 import { RedeployBadge } from '@/components/app/RedeployBadge'
 import Link from 'next/link'
 import { ProactiveBadge } from '@/components/app/ProactiveBadge'
@@ -31,6 +32,7 @@ interface RecruiterKPI {
   qualified: { count: number; requisition: number; proactive: number; perActivePosition: number | null; pace: number | null; target: number }
   timeToSubmission: { first: SlaAgg; shortlist: SlaAgg }
   techPassRate: { rate: number | null; advances: number; total: number }
+  nearClose?: number
   // Informational only (not in achievement): lib/outreach-metrics.ts
   outreach: {
     contacted: number; withOutcome: number; inProgress: number; responded: number; forward: number; notInterested: number
@@ -67,6 +69,8 @@ interface ReportData {
   targets: RecruiterTargets
   redeployWeight: number
   followupDays: number
+  elapsedBD: number
+  totalBD: number
 }
 
 // Targets come from SystemSettings via the report API (Settings → Recruiter targets)
@@ -76,6 +80,14 @@ const DEFAULT_TARGETS: RecruiterTargets = {
 }
 const TargetsCtx = createContext<RecruiterTargets>(DEFAULT_TARGETS)
 const useTargets = () => useContext(TargetsCtx)
+const ProgressCtx = createContext<{ elapsedBD: number; totalBD: number; isCurrentMonth: boolean }>({ elapsedBD: 0, totalBD: 0, isCurrentMonth: false })
+
+// "vs expected so far" (same calculation as the weekly email): shown for the current month only
+function ProgressTag({ p }: { p?: MetricProgress }) {
+  if (!p || p.status === 'na') return null
+  const cls: Record<ProgressStatus, string> = { on_track: 'bg-[#2F2C29] text-white', close: 'bg-amber-100 text-amber-800', focus: 'bg-[#F5F0EB] text-[#2F2C29]', na: '' }
+  return <div className="mt-1"><span title={p.why} className={`inline-flex rounded-full px-1.5 py-0.5 text-[10px] font-medium ${cls[p.status]}`}>{PROGRESS_LABEL[p.status]}</span>{p.key === 'qualified' && <span className="ml-1 text-[10px] text-gray-400">{p.expected.split(' (')[0]}</span>}</div>
+}
 const slaLabels = (t: RecruiterTargets) => ({
   first: `1st submission in ${t.firstSubmissionDays}bd`,
   shortlist: `${t.shortlistCount} shortlisted in ${t.shortlistDays}bd`,
@@ -361,63 +373,79 @@ function DrillDown({ r }: { r: RecruiterKPI }) {
 type WeeklyResult = { recruiterId: string; name: string; outcome: 'sent' | 'skipped' | 'failed'; reason?: string }
 type WeeklySend = { at: string; outcome: 'sent' | 'disabled' | 'error'; detail?: string; results: WeeklyResult[] }
 
-// ADMIN: weekly recruiter email — preview for a recruiter, send that preview to me, last Friday send result
+// ADMIN: weekly and month-close recruiter emails — preview for a recruiter, send that preview to me, last sends
 function WeeklyEmailTools({ recruiters }: { recruiters: { id: string; name: string }[] }) {
   const [recruiterId, setRecruiterId] = useState(recruiters[0]?.id ?? '')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'weekly' | 'monthly' | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
-  const [last, setLast] = useState<WeeklySend | null | undefined>(undefined)
-  const [showResults, setShowResults] = useState(false)
+  const [last, setLast] = useState<{ weekly: WeeklySend | null; monthly: WeeklySend | null } | undefined>(undefined)
+  const [showResults, setShowResults] = useState<'weekly' | 'monthly' | null>(null)
   useEffect(() => {
-    fetch('/api/reports/recruiter-performance/email-preview').then((r) => r.json()).then((d) => setLast(d.lastSend ?? null)).catch(() => setLast(null))
+    fetch('/api/reports/recruiter-performance/email-preview').then((r) => r.json())
+      .then((d) => setLast({ weekly: d.lastSend ?? null, monthly: d.lastMonthlySend ?? null }))
+      .catch(() => setLast({ weekly: null, monthly: null }))
   }, [])
-  async function sendToMe() {
+  async function sendToMe(kind: 'weekly' | 'monthly') {
     if (!recruiterId) return
-    setBusy(true); setMsg(null)
+    setBusy(kind); setMsg(null)
     try {
-      const res = await fetch('/api/reports/recruiter-performance/email-preview/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recruiterId }) })
+      const res = await fetch('/api/reports/recruiter-performance/email-preview/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recruiterId, kind }) })
       const d = await res.json().catch(() => ({}))
-      setMsg(res.ok ? { ok: true, text: `Preview sent to ${d.sentTo}` } : { ok: false, text: d.error ?? 'Not sent' })
+      setMsg(res.ok ? { ok: true, text: `${kind === 'weekly' ? 'Weekly' : 'Month-close'} preview sent to ${d.sentTo}` } : { ok: false, text: d.error ?? 'Not sent' })
     } catch {
       setMsg({ ok: false, text: 'Not sent: connection error' })
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
   const when = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/Montevideo', dateStyle: 'medium', timeStyle: 'short' })
+  const preview = (kind: 'weekly' | 'monthly') => `/api/reports/recruiter-performance/email-preview?recruiterId=${encodeURIComponent(recruiterId)}&kind=${kind}`
+  const btn = 'rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-[#F5F0EB]'
+  const sendBtn = 'rounded-lg bg-[#2F2C29] px-3 py-1.5 text-sm font-medium text-[#8CF000] disabled:opacity-50'
+  const lastLine = (kind: 'weekly' | 'monthly', label: string) => {
+    const l = last?.[kind]
+    return (
+      <>
+        <p className="text-xs text-gray-500">
+          {label}:{' '}
+          {last === undefined ? 'loading…' : !l ? 'not run yet' : (
+            <>
+              {when(l.at)} · {l.outcome === 'disabled' ? 'not sent (disabled in Settings)' : l.outcome === 'error' ? <span className="text-red-600">error: {l.detail}</span> : l.detail}
+              {l.results.length > 0 && <> · <button type="button" className="underline underline-offset-2" onClick={() => setShowResults(showResults === kind ? null : kind)}>{showResults === kind ? 'hide' : 'per recruiter'}</button></>}
+            </>
+          )}
+        </p>
+        {l && showResults === kind && (
+          <ul className="text-xs text-gray-600 space-y-0.5">
+            {l.results.map((r) => (
+              <li key={r.recruiterId}>
+                {r.name}: {r.outcome === 'sent' ? 'sent' : r.outcome === 'skipped' ? `skipped: ${r.reason ?? 'no activity'}` : <span className="text-red-600">failed: {r.reason ?? 'unknown error'}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    )
+  }
   return (
     <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-medium text-gray-700">Weekly recruiter email</span>
-        <span className="text-xs text-gray-500">Fridays 17:00 · each recruiter gets only their own results · ADMINs in BCC</span>
+        <span className="font-medium text-gray-700">Recruiter emails</span>
+        <span className="text-xs text-gray-500">Weekly: Fridays 17:00 · Month-close: first business day 09:00 · own results only · ADMINs in BCC</span>
         <select value={recruiterId} onChange={(e) => setRecruiterId(e.target.value)} className="ml-auto rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm" aria-label="Recruiter">
           {recruiters.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </select>
-        <a href={`/api/reports/recruiter-performance/email-preview?recruiterId=${encodeURIComponent(recruiterId)}`} target="_blank" rel="noopener noreferrer"
-          className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-[#F5F0EB]">Preview email</a>
-        <button type="button" onClick={sendToMe} disabled={busy || !recruiterId} className="rounded-lg bg-[#2F2C29] px-3 py-1.5 text-sm font-medium text-[#8CF000] disabled:opacity-50">
-          {busy ? 'Sending…' : 'Send preview to me'}
-        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <a href={preview('weekly')} target="_blank" rel="noopener noreferrer" className={btn}>Preview email</a>
+        <button type="button" onClick={() => sendToMe('weekly')} disabled={busy !== null || !recruiterId} className={sendBtn}>{busy === 'weekly' ? 'Sending…' : 'Send preview to me'}</button>
+        <span className="mx-1 h-5 w-px bg-gray-200" />
+        <a href={preview('monthly')} target="_blank" rel="noopener noreferrer" className={btn}>Preview month-close email</a>
+        <button type="button" onClick={() => sendToMe('monthly')} disabled={busy !== null || !recruiterId} className={sendBtn}>{busy === 'monthly' ? 'Sending…' : 'Send month-close preview to me'}</button>
       </div>
       {msg && <p className={`text-xs ${msg.ok ? 'text-[#2F2C29]' : 'text-red-600'}`}>{msg.text}</p>}
-      <p className="text-xs text-gray-500">
-        Last weekly send:{' '}
-        {last === undefined ? 'loading…' : last === null ? 'not run yet' : (
-          <>
-            {when(last.at)} · {last.outcome === 'disabled' ? 'not sent (disabled in Settings)' : last.outcome === 'error' ? <span className="text-red-600">error: {last.detail}</span> : last.detail}
-            {last.results.length > 0 && <> · <button type="button" className="underline underline-offset-2" onClick={() => setShowResults(!showResults)}>{showResults ? 'hide' : 'per recruiter'}</button></>}
-          </>
-        )}
-      </p>
-      {last && showResults && (
-        <ul className="text-xs text-gray-600 space-y-0.5">
-          {last.results.map((r) => (
-            <li key={r.recruiterId}>
-              {r.name}: {r.outcome === 'sent' ? 'sent' : r.outcome === 'skipped' ? `skipped: ${r.reason ?? 'no activity'}` : <span className="text-red-600">failed: {r.reason ?? 'unknown error'}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
+      {lastLine('weekly', 'Last weekly send')}
+      {lastLine('monthly', 'Last month-close send')}
     </div>
   )
 }
@@ -431,6 +459,8 @@ function ScorecardRow({ r, isCurrentMonth, open, onToggle }: { r: RecruiterKPI; 
   const c = r.closures
   const a = r.achievement
   const T = useTargets()
+  const pctx = useContext(ProgressCtx)
+  const prog = pctx.isCurrentMonth ? new Map(metricProgress(r, T, pctx).map((p) => [p.key, p])) : new Map<string, MetricProgress>()
 
   return (
     <>
@@ -448,14 +478,16 @@ function ScorecardRow({ r, isCurrentMonth, open, onToggle }: { r: RecruiterKPI; 
             {isCurrentMonth && q.pace != null && <span className="text-gray-400 text-xs"> · pace {q.pace}</span>}
           </div>
           <div className="text-xs text-gray-400">{q.perActivePosition != null ? `${q.perActivePosition} per active pos.` : 'no active pos.'}</div>
+          <ProgressTag p={prog.get('qualified')} />
         </td>
-        <td className="px-3 py-3"><SlaCell agg={r.timeToSubmission.first} target={T.firstSubmissionDays} /></td>
-        <td className="px-3 py-3"><SlaCell agg={r.timeToSubmission.shortlist} target={T.shortlistDays} /></td>
+        <td className="px-3 py-3"><SlaCell agg={r.timeToSubmission.first} target={T.firstSubmissionDays} /><ProgressTag p={prog.get('first')} /></td>
+        <td className="px-3 py-3"><SlaCell agg={r.timeToSubmission.shortlist} target={T.shortlistDays} /><ProgressTag p={prog.get('shortlist')} /></td>
         <td className="px-3 py-3 tabular-nums">
           {t.rate == null ? <Dash /> : (
             <div>
               <StatusIcon s={ratioStatus(t.rate, T.techQualityMin)} /> {t.rate}%
               <div className="text-xs text-gray-400">{t.advances} of {t.total} · ≥{T.techQualityMin}%</div>
+              <ProgressTag p={prog.get('tech')} />
             </div>
           )}
         </td>
@@ -473,6 +505,8 @@ function ScorecardRow({ r, isCurrentMonth, open, onToggle }: { r: RecruiterKPI; 
               )}
               {!c.isLowDemand && <span className="text-gray-400 text-xs"> · stretch {c.stretch}</span>}
               {c.isLowDemand && <div className="text-xs text-gray-400">(low demand)</div>}
+              {(r.nearClose ?? 0) > 0 && <div className="text-xs text-gray-400">{r.nearClose} in Offer/Client stage</div>}
+              <ProgressTag p={prog.get('closures')} />
             </div>
           )}
         </td>
@@ -481,6 +515,7 @@ function ScorecardRow({ r, isCurrentMonth, open, onToggle }: { r: RecruiterKPI; 
             <div>
               <StatusIcon s={a.score >= 90 ? 'met' : a.score >= 70 ? 'near' : 'below'} /> <span className="font-semibold">{a.score}%</span>
               {a.naKpis.length > 0 && <div className="text-xs text-gray-400">N/A: {a.naKpis.join(', ')}</div>}
+              <div className="text-[10px] text-gray-400">{pctx.isCurrentMonth ? 'to date' : 'final'}</div>
             </div>
           )}
         </td>
@@ -663,6 +698,7 @@ export default function RecruiterPerformancePage() {
 
       {data && !loading && (
         <TargetsCtx.Provider value={data.targets ?? DEFAULT_TARGETS}>
+        <ProgressCtx.Provider value={{ elapsedBD: data.elapsedBD, totalBD: data.totalBD, isCurrentMonth: data.isCurrentMonth }}>
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -729,6 +765,7 @@ export default function RecruiterPerformancePage() {
           </details>
 
           <ActivitySection metrics={data.metrics} month={data.month} />
+        </ProgressCtx.Provider>
         </TargetsCtx.Provider>
       )}
     </div>

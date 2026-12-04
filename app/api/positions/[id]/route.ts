@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { parseJDInBackground } from '@/lib/jd-parser'
 import { computePositionDGM } from '@/lib/dgm'
-import { sendEmailViaSystemGmail } from '@/lib/email'
+import { sendEmailViaSystemGmail, trySendEmailViaSystemGmail } from '@/lib/email'
 import { resolveEmailTemplate } from '@/lib/email-resolver'
 
 const CLOSED_DEFAULT_SUBJECT = 'Position update: {{positionTitle}}'
@@ -17,6 +17,7 @@ const patchSchema = z.object({
   description: z.string().min(1).optional(),
   status: z.enum(['OPEN', 'ON_HOLD', 'CLOSED', 'FILLED', 'CANCELLED']).optional(),
   cancelledReason: z.string().min(1).optional().nullable(),
+  cancelledNote: z.string().max(2000).optional().nullable(),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
   target_date_asap: z.boolean().optional(),
   target_date: z.string().datetime().optional().nullable(),
@@ -94,11 +95,21 @@ export async function PATCH(
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
   }
 
-  if (parsed.data.status === 'CANCELLED') {
-    if (!isAdmin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const userId = (session.user as { id?: string }).id ?? null
+  const cancelling = parsed.data.status === 'CANCELLED' && existing.status !== 'CANCELLED'
+  // Cancel: ADMINs and RECRUITERs, any position
+  const role = (session.user as { role?: string }).role
+  if (cancelling) {
+    if (role !== 'ADMIN' && role !== 'RECRUITER') {
+      return NextResponse.json({ error: 'Only admins and recruiters can cancel a position' }, { status: 403 })
+    }
     if (!parsed.data.cancelledReason) {
       return NextResponse.json({ error: 'cancelledReason is required when cancelling a position' }, { status: 400 })
     }
+  }
+  // Reopening (any status change away from Cancelled) stays ADMIN-only
+  if (existing.status === 'CANCELLED' && parsed.data.status && parsed.data.status !== 'CANCELLED' && !isAdmin) {
+    return NextResponse.json({ error: 'Only admins can reopen a cancelled position' }, { status: 403 })
   }
 
   const clientRate = parsed.data.clientRate !== undefined ? parsed.data.clientRate : existing.clientRate
@@ -106,8 +117,8 @@ export async function PATCH(
     parsed.data.internalCostBudget !== undefined ? parsed.data.internalCostBudget : existing.internalCostBudget
   const { dgm, dgmAtRisk } = await computePositionDGM(clientRate, internalCostBudget)
 
-  const { cancelledReason, ...restData } = parsed.data
-  const cancelledAt = parsed.data.status === 'CANCELLED' ? new Date() : undefined
+  const { cancelledReason, cancelledNote, ...restData } = parsed.data
+  const cancelledAt = cancelling ? new Date() : undefined
 
   const position = await db.position.update({
     where: { id },
@@ -116,9 +127,14 @@ export async function PATCH(
       ...(existing.type === 'PROACTIVE' ? { headcount: null } : {}),
       dgm,
       dgmAtRisk,
-      ...(parsed.data.status === 'CANCELLED' ? { cancelledReason, cancelledAt } : {}),
+      ...(cancelling ? { cancelledReason, cancelledAt, cancelledById: userId, cancelledNote: cancelledNote?.trim() || null } : {}),
     },
   })
+
+  // A recruiter cancelled: tell every active ADMIN (system Gmail; failures are logged, never block the cancel)
+  if (cancelling && !isAdmin) {
+    notifyAdminsOfCancellation(position.id, userId).catch((err) => console.error('[positions] Cancel notification failed:', err instanceof Error ? err.message : err))
+  }
 
   if (parsed.data.description) parseJDInBackground(position.id)
   // Reopened, or skills / seniority / JD changed: redeployment matches may change (JD edits also re-run after parsing)
@@ -173,4 +189,34 @@ export async function DELETE(
   }
 
   return NextResponse.json({ success: true, notifiedVendors: notifiedCount })
+}
+
+const escHtml = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+async function notifyAdminsOfCancellation(positionId: string, userId: string | null) {
+  const [position, admins, user] = await Promise.all([
+    db.position.findUnique({ where: { id: positionId }, select: { title: true, client: true, cancelledReason: true, cancelledNote: true } }),
+    db.user.findMany({ where: { role: 'ADMIN', active: true }, select: { email: true } }),
+    userId ? db.user.findUnique({ where: { id: userId }, select: { name: true, email: true } }) : Promise.resolve(null),
+  ])
+  if (!position) return
+  const recruiter = user?.name ?? user?.email ?? 'A recruiter'
+  const link = `${(process.env.NEXTAUTH_URL ?? '').replace(/\/$/, '')}/positions/${positionId}`
+  const subject = `Position cancelled by ${recruiter}: ${position.title} (${position.client})`
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#2F2C29;line-height:1.5;">
+<p><strong>${escHtml(recruiter)}</strong> cancelled a position.</p>
+<table cellpadding="4" style="border-collapse:collapse;font-size:14px;">
+<tr><td style="color:#6B6560;">Position</td><td><strong>${escHtml(position.title)}</strong></td></tr>
+<tr><td style="color:#6B6560;">Client</td><td>${escHtml(position.client)}</td></tr>
+<tr><td style="color:#6B6560;">Reason</td><td>${escHtml(position.cancelledReason ?? '—')}</td></tr>
+${position.cancelledNote ? `<tr><td style="color:#6B6560;">Note</td><td>${escHtml(position.cancelledNote)}</td></tr>` : ''}
+</table>
+<p><a href="${escHtml(link)}" style="display:inline-block;background:#2F2C29;color:#8CF000;font-weight:bold;padding:8px 16px;border-radius:6px;text-decoration:none;">Open position</a></p>
+<p style="font-size:12px;color:#6B6560;">Only admins can reopen a cancelled position.</p>
+</div>`
+  for (const a of admins) {
+    if (!a.email) continue
+    const r = await trySendEmailViaSystemGmail({ to: a.email, subject, html })
+    if (!r.sent) console.warn(`[positions] Cancel notification for ${positionId} not sent to an admin: ${r.reason}`)
+  }
 }

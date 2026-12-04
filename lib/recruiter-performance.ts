@@ -339,6 +339,14 @@ export async function computeRecruiterPerformance(monthArg?: string | null, now:
 
   // Outreach (informational, not in achievement)
   const outreachMap = await computeOutreach(monthStart, monthEnd, now, followupDays)
+  // Near-close pipeline (weekly email / report: closures are not prorated): ACTIVE candidates in Client interview
+  // or Offer on requisitions, by the candidate-position's recruiter
+  const nearCloseRows = await db.candidatePosition.groupBy({
+    by: ['recruiterId'],
+    where: { status: 'ACTIVE', stage: { in: ['CLIENT_INTERVIEW', 'OFFER'] }, candidate: { deletedAt: null }, position: { deletedAt: null, type: 'REQUISITION', status: 'OPEN' } },
+    _count: { _all: true },
+  })
+  const nearCloseMap = new Map(nearCloseRows.map((r) => [r.recruiterId, r._count._all]))
 
   // === Build per-recruiter metrics ===
   const metrics = recruiters.map((recruiter) => {
@@ -502,6 +510,7 @@ export async function computeRecruiterPerformance(monthArg?: string | null, now:
       },
       techPassRate: { rate: techPassRate, advances: techAdvances, total: techTotal },
       outreach: outreachMap.get(rid) ?? emptyOutreach(),
+      nearClose: nearCloseMap.get(rid) ?? 0,
       closures: { count: closureCount, hires: normalHires, redeployHires, redeployWeight, target: closureTarget, stretch: T.closuresStretch, isLowDemand: closureIsLowDemand, isNA: closureIsNA },
       achievement: {
         score: achievementScore,
