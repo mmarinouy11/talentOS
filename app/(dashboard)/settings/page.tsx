@@ -4,7 +4,7 @@ import { seedGlobalOpportunitySettings } from '@/lib/global-opportunity-settings
 import { getRedeploymentHireWeight } from '@/lib/redeployment-hire'
 import { seedRecruiterTargets } from '@/lib/recruiter-targets'
 import { getContactedFollowupDays } from '@/lib/contacted-settings'
-import { seedRecruiterWeeklyEmailSetting } from '@/lib/recruiter-weekly-email'
+import { seedRecruiterWeeklyEmailSetting, seedRecruiterMonthlyEmailSetting } from '@/lib/recruiter-weekly-email'
 import { getFindCandidatesSettings } from '@/lib/find-candidates-settings'
 import { db } from '@/lib/db'
 import { redirect } from 'next/navigation'
@@ -34,6 +34,7 @@ export default async function SettingsPage({
   await seedRecruiterTargets() // seeds RECRUITER_* targets and weights
   await getContactedFollowupDays() // seeds CONTACTED_FOLLOWUP_DAYS
   await seedRecruiterWeeklyEmailSetting() // seeds RECRUITER_WEEKLY_EMAIL_ENABLED
+  await seedRecruiterMonthlyEmailSetting() // seeds RECRUITER_MONTHLY_EMAIL_ENABLED
   await getFindCandidatesSettings() // seeds FIND_CANDIDATES_*
   await Promise.all([
     db.systemSettings.upsert({

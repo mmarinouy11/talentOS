@@ -18,10 +18,10 @@ export async function PATCH(
   if ((RECRUITER_WEIGHT_KEYS as readonly string[]).includes(key)) {
     return NextResponse.json({ error: 'Save the four Recruiter Performance weights together (they must sum 100).' }, { status: 400 })
   }
-  if (key === 'RECRUITER_WEEKLY_EMAIL_ENABLED' && !['true', 'false'].includes(String(value).trim().toLowerCase())) {
+  if ((key === 'RECRUITER_WEEKLY_EMAIL_ENABLED' || key === 'RECRUITER_MONTHLY_EMAIL_ENABLED') && !['true', 'false'].includes(String(value).trim().toLowerCase())) {
     return NextResponse.json({ error: 'Use true or false' }, { status: 400 })
   }
-  if (key.startsWith('RECRUITER_') && key !== 'RECRUITER_WEEKLY_EMAIL_ENABLED') {
+  if (key.startsWith('RECRUITER_') && key !== 'RECRUITER_WEEKLY_EMAIL_ENABLED' && key !== 'RECRUITER_MONTHLY_EMAIL_ENABLED') {
     const n = Number(value)
     if (!Number.isFinite(n) || n <= 0) return NextResponse.json({ error: 'Enter a positive number' }, { status: 400 })
   }
