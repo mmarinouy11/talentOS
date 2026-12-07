@@ -73,3 +73,32 @@ export async function readPdfMeta(buffer: Buffer): Promise<Record<string, unknow
     pdfParser.parseBuffer(buffer)
   })
 }
+
+// Text per page as lines (Texts grouped by their y position), for header/footer cleanup before fit scoring
+export async function extractPdfPageLines(buffer: Buffer): Promise<string[][]> {
+  return new Promise((resolve, reject) => {
+    const pdfParser = new PDFParser()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    pdfParser.on('pdfParser_dataReady', (pdfData: any) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const pages = (pdfData?.Pages ?? []).map((page: any) => {
+        const rows = new Map<number, { x: number; t: string }[]>()
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        for (const t of page.Texts ?? []) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const raw = (t.R ?? []).map((r: any) => r.T).join('')
+          let text: string
+          try { text = decodeURIComponent(raw) } catch { text = raw }
+          const y = Math.round((t.y ?? 0) * 2) / 2
+          rows.set(y, [...(rows.get(y) ?? []), { x: t.x ?? 0, t: text }])
+        }
+        return [...rows.entries()].sort((a, b) => a[0] - b[0])
+          .map(([, parts]) => parts.sort((a, b) => a.x - b.x).map((p) => p.t).join(' ').replace(/\0/g, '').replace(/\s+/g, ' ').trim())
+          .filter(Boolean)
+      })
+      resolve(pages)
+    })
+    pdfParser.on('pdfParser_dataError', reject)
+    pdfParser.parseBuffer(buffer)
+  })
+}

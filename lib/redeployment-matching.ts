@@ -1,5 +1,6 @@
 import type { GlobalOpportunity } from '@prisma/client'
 import { db } from './db'
+import { withAiFeature } from './ai-usage'
 import { fitPromptAndHash, runFitPrompt, getOrComputeFitScore, FIT_PROMPT_VERSION, type PositionLike } from './fit-scorer'
 import { getAssignablePositionsForCandidates } from './assignable-positions'
 import { getGlobalOpportunitySettings } from './global-opportunity-settings'
@@ -113,7 +114,7 @@ export async function runRedeploymentMatching(): Promise<MatchingSummary | null>
     let summary: MatchingSummary
     do {
       state.again = false
-      summary = await match()
+      summary = await withAiFeature('redeployment-matching', () => match())
     } while (state.again)
     return summary
   } finally {

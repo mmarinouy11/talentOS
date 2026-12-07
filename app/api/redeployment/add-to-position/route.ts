@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withAiFeature } from '@/lib/ai-usage'
 import { z } from 'zod'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
@@ -29,7 +30,7 @@ async function rejectionReason(candidateId: string, positionId: string): Promise
 
 // Redeployment "Add to position" only: the position must be in getAssignablePositions(candidateId).
 // Then the standard add (first stage + StageHistory, recruiter = current user) and real fit scoring.
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const session = await auth()
   const user = session?.user as { id?: string } | undefined
   if (!user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -57,4 +58,9 @@ export async function POST(request: Request) {
     })
   }
   return NextResponse.json(cp, { status: 201 })
+}
+
+// AI usage: calls made while handling this request are logged as "add-to-position"
+export async function POST(...args: Parameters<typeof handlePOST>) {
+  return withAiFeature('add-to-position', () => handlePOST(...args))
 }

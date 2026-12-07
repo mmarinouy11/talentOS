@@ -1,4 +1,5 @@
 import { auth } from '@/lib/auth'
+import { withAiFeature } from '@/lib/ai-usage'
 import { db } from '@/lib/db'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -12,7 +13,7 @@ const schema = z.object({
   recruiterId: z.string().optional().nullable(),
 })
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const session = await auth()
   if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -39,4 +40,9 @@ export async function POST(request: Request) {
   scoreCandidateForPosition(cp.id).catch(console.error)
 
   return NextResponse.json(cp, { status: 201 })
+}
+
+// AI usage: calls made while handling this request are logged as "add-to-position"
+export async function POST(...args: Parameters<typeof handlePOST>) {
+  return withAiFeature('add-to-position', () => handlePOST(...args))
 }

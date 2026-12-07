@@ -104,7 +104,7 @@ export const TRAINING_SECTIONS: TrainingSection[] = [
     steps: [
       { title: 'Profile and availability', text: 'Contact details, source, owner, availability to start (as entered, e.g. "2 weeks") and the CV summary.' },
       { title: 'Fit Score card', text: 'The overall score, the four dimensions, strengths and gaps. "Re-score" recalculates it if something changed. "Pending score" means scoring failed when a portal submission arrived and is being retried; "Score unavailable" means it failed — use Re-score.', link: 'fit-score' },
-      { title: 'Better match', text: 'If the candidate scores clearly higher on another open position, the card shows "Better match" with that score and a button to add them there.' },
+      { title: 'Better match', text: 'When you open this page, TalentOS checks whether the candidate scores clearly higher on another open position. If so, the card shows "Better match" with that score and a button to add them there (it may appear a moment after the page loads).' },
       { title: 'LinkedIn export warning', text: 'If the CV is a LinkedIn profile export, an amber note says it usually misses detail. Ask the candidate for a full CV; the warning does not change the score.' },
       { title: 'Move Stage', text: 'Pick the next stage or a final state (Hired, On Hold, Dropped, Rejected). When closing a candidate from Applied or Contacted you can pick "No response" or "Not interested" as the reason.', link: 'pipeline-stages' },
       { title: 'Interviews', text: 'Add an interview for a stage, send the scheduling email, record feedback and the decision. To reschedule, edit the interview\'s date. "Cancel Interview" keeps it on record, but a cancelled interview does not count as a round.' },
@@ -193,6 +193,7 @@ export const TRAINING_SECTIONS: TrainingSection[] = [
       { title: 'Recruiter targets', text: 'Monthly targets, SLA days, tech quality threshold, closures target and stretch, the four achievement weights (saved together, must sum 100) and the weekly results email on/off.', adminOnly: true, link: 'recruiter-targets' },
       { title: 'Redeployment and matching', text: 'Roster sheet, CV folder, rehire values, release window, date format, extra opportunity locations, matches per person, minimum match score, digest recipients, Redeployment hire weight.', adminOnly: true },
       { title: 'Users and Email Templates', text: 'Manage users and roles, and edit system email templates, including the Redeployment proposal template.', adminOnly: true },
+      { title: 'AI Usage', text: 'Estimated AI cost for the last 30 days, by day and by feature (scoring, Find Candidates, Redeployment matching, CV parsing…), with call counts and tokens.', adminOnly: true },
     ],
     related: ['recruiter-targets', 'automatic'],
   },

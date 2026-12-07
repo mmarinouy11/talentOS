@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { db } from './db'
+import { withAiFeature } from './ai-usage'
 import { downloadFileFromDrive } from './google'
 import { parseCvFromBuffer, type ParsedCv } from './cv-parser'
 import { extractPdfText } from './pdf-extract'
@@ -53,7 +54,11 @@ const isEmptyJson = (v: Prisma.JsonValue | null) => !Array.isArray(v) || v.lengt
 
 // Parses the candidate's stored CV and fills ONLY empty fields (cvExperience, cvEducation, summary, skills).
 // Existing data is never overwritten.
-export async function fillCvExperienceFromDrive(candidateId: string): Promise<FillResult> {
+export function fillCvExperienceFromDrive(candidateId: string): Promise<FillResult> {
+  return withAiFeature('cv-experience', () => fillCvExperienceInner(candidateId))
+}
+
+async function fillCvExperienceInner(candidateId: string): Promise<FillResult> {
   const c = await db.candidate.findUnique({
     where: { id: candidateId },
     select: { id: true, cvDriveId: true, cvExperience: true, cvEducation: true, summary: true, skills: true },

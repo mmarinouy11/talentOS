@@ -1,4 +1,5 @@
 import { auth } from '@/lib/auth'
+import { withAiFeature } from '@/lib/ai-usage'
 import { db } from '@/lib/db'
 import { NextResponse } from 'next/server'
 import { getOrComputeFitScore } from '@/lib/fit-scorer'
@@ -16,7 +17,7 @@ function toScore(candidateId: string, r: { fitScore: number; fitSummary: string 
 // Real fit scores for Find Candidates, cost-capped. candidateIds arrive in prefilter order. Every candidate
 // with a current cached score for this position is returned for free; real scoring (getOrComputeFitScore)
 // runs only for the first `limit` uncached ones, 5 at a time. The rest come back in `pending`.
-export async function POST(
+async function handlePOST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -57,4 +58,9 @@ export async function POST(
   }
 
   return NextResponse.json({ scores, pending: uncached.slice(limit), failed })
+}
+
+// AI usage: calls made while handling this request are logged as "find-candidates"
+export async function POST(...args: Parameters<typeof handlePOST>) {
+  return withAiFeature('find-candidates', () => handlePOST(...args))
 }

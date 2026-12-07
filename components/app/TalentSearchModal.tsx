@@ -38,7 +38,7 @@ interface TalentSearchModalProps {
 const SCORE_BATCH = 15
 
 interface AutoScoring { strongCount: number; strongScore: number; autoMax: number }
-const DEFAULT_AUTO: AutoScoring = { strongCount: 5, strongScore: 70, autoMax: 45 }
+const DEFAULT_AUTO: AutoScoring = { strongCount: 5, strongScore: 70, autoMax: 30 }
 
 const SENIORITY_LABEL: Record<Seniority, string> = {
   JUNIOR: 'Junior',

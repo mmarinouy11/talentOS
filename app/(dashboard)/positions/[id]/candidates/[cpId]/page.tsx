@@ -3,6 +3,7 @@ import { pickCandidatePositionInterview } from '@/lib/interview-display'
 import { RedeployBadge, LwdChip } from '@/components/app/RedeployBadge'
 import { AvailabilityLabel } from '@/components/app/AvailabilityLabel'
 import { LinkedInExportWarning } from '@/components/app/LinkedInExportWarning'
+import { BetterMatchLoader } from '@/components/app/BetterMatchLoader'
 import { db } from '@/lib/db'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
@@ -120,6 +121,7 @@ export default async function CandidateInPositionPage({
           )}
         </p>
         {candidate.cvDriveId && <div className="mt-2"><LinkedInExportWarning candidateId={candidate.id} /></div>}
+        <BetterMatchLoader candidatePositionId={cp.id} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[55%_45%] gap-4">

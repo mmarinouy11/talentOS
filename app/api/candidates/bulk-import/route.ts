@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withAiFeature } from '@/lib/ai-usage'
 import { cvTextForParser } from '@/lib/cv-parser'
 import { auth } from '@/lib/auth'
 import { callClaudeJSON } from '@/lib/anthropic'
@@ -116,7 +117,7 @@ async function processJob(
   job.done = true
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const session = await auth()
   if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -166,4 +167,9 @@ export async function POST(request: Request) {
     console.error('Bulk import error:', err)
     return NextResponse.json({ error: 'Failed to process zip file' }, { status: 500 })
   }
+}
+
+// AI usage: calls made while handling this request are logged as "cv-parse"
+export async function POST(...args: Parameters<typeof handlePOST>) {
+  return withAiFeature('cv-parse', () => handlePOST(...args))
 }

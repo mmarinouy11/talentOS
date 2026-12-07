@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
+import { withAiFeature } from '@/lib/ai-usage'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { scoreCandidateForPosition } from '@/lib/fit-scorer'
 
-export async function POST(
+async function handlePOST(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -23,4 +24,9 @@ export async function POST(
 
   const updated = await db.candidatePosition.findFirst({ where: { id } })
   return NextResponse.json(updated)
+}
+
+// AI usage: calls made while handling this request are logged as "re-score"
+export async function POST(...args: Parameters<typeof handlePOST>) {
+  return withAiFeature('re-score', () => handlePOST(...args))
 }

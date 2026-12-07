@@ -7,6 +7,7 @@ const tabs = [
   { href: '/settings', label: 'General' },
   { href: '/settings/users', label: 'Users' },
   { href: '/settings/email-templates', label: 'Email Templates' },
+  { href: '/settings/ai-usage', label: 'AI Usage' },
 ]
 
 export function SettingsNav() {

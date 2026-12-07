@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withAiFeature } from '@/lib/ai-usage'
 import { z } from 'zod'
 import { db } from '@/lib/db'
 import { requireBulkUploader } from '@/lib/bulk-upload-auth'
@@ -9,7 +10,7 @@ const schema = z.object({ itemIds: z.array(z.string()).max(50) })
 
 // Adds the selected candidates to the batch's position: first stage, recruiter = the uploader,
 // StageHistory entry, fit score from the cache. Unselected candidates stay in the talent pool.
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePOST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const who = await requireBulkUploader()
   if (who instanceof NextResponse) return who
   const { id } = await params
@@ -52,4 +53,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   await db.bulkUpload.update({ where: { id }, data: { status: 'COMPLETED', confirmedAt: new Date() } })
   return NextResponse.json({ added, errors })
+}
+
+// AI usage: calls made while handling this request are logged as "bulk-upload"
+export async function POST(...args: Parameters<typeof handlePOST>) {
+  return withAiFeature('bulk-upload', () => handlePOST(...args))
 }

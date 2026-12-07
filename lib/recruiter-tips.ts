@@ -1,4 +1,5 @@
 import { db } from './db'
+import { withAiFeature } from './ai-usage'
 import { callClaudeJSON } from './anthropic'
 import { addBusinessDays, elapsedBusinessDays } from './business-days'
 import { STALLED_AMBER_DAYS } from './home-thresholds'
@@ -225,7 +226,7 @@ export async function phraseTips(tips: TipFact[]): Promise<string[]> {
   if (tips.length === 0) return []
   try {
     const input = tips.map((t, i) => ({ n: i + 1, position: t.positionTitle, kind: t.kind, facts: t.facts }))
-    const res = await callClaudeJSON<{ tips?: unknown }>(JSON.stringify(input), 'FAST', PHRASE_SYSTEM, { temperature: 0 })
+    const res = await withAiFeature('recruiter-tips', () => callClaudeJSON<{ tips?: unknown }>(JSON.stringify(input), 'FAST', PHRASE_SYSTEM, { temperature: 0 }))
     const out = Array.isArray(res.tips) ? res.tips : []
     return tips.map((t, i) => {
       const s = typeof out[i] === 'string' ? (out[i] as string).trim() : ''

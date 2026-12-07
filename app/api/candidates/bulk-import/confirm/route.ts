@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withAiFeature } from '@/lib/ai-usage'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { scoreCandidateForPosition } from '@/lib/fit-scorer'
@@ -46,7 +47,7 @@ export interface ConfirmResult {
   }>
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const session = await auth()
   if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -175,4 +176,9 @@ export async function POST(request: Request) {
     console.error('Bulk import confirm error:', err)
     return NextResponse.json({ error: 'Failed to create candidates' }, { status: 500 })
   }
+}
+
+// AI usage: calls made while handling this request are logged as "add-to-position"
+export async function POST(...args: Parameters<typeof handlePOST>) {
+  return withAiFeature('add-to-position', () => handlePOST(...args))
 }
