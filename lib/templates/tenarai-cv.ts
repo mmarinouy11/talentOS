@@ -114,6 +114,8 @@ export interface TenoraiCvData {
   summary: string | null
   skills: string[]
   matchingSkillSet: Set<string>
+  // Role-fit categories (lib/tenarai-cv-skills); null/undefined → default technical categories
+  skillGroups?: { category: string; skills: string[] }[] | null
   languages: string[]
   experience: CvExperienceEntry[]
   education: CvEducationEntry[]
@@ -138,25 +140,29 @@ function esc(s: unknown): string {
   return (typeof s === 'string' ? s : s == null ? '' : String(s)).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-function renderSkillsSection(skills: string[], matchingSkillSet: Set<string>): string {
+function renderSkillsSection(skills: string[], matchingSkillSet: Set<string>, skillGroups?: { category: string; skills: string[] }[] | null): string {
   skills = (skills ?? []).filter((s) => typeof s === 'string' && s.trim())
-  if (skills.length === 0) return ''
+  if (skills.length === 0 && !skillGroups?.length) return ''
 
-  const grouped = new Map<SkillCategory, string[]>()
-  for (const skill of skills) {
-    const cat = categorizeSkill(skill)
-    if (!grouped.has(cat)) grouped.set(cat, [])
-    grouped.get(cat)!.push(skill)
+  let sections: [string, string[]][]
+  if (skillGroups && skillGroups.length > 0) {
+    sections = skillGroups.filter((g) => g.skills.length > 0).map((g) => [g.category, g.skills])
+  } else {
+    const grouped = new Map<SkillCategory, string[]>()
+    for (const skill of skills) {
+      const cat = categorizeSkill(skill)
+      if (!grouped.has(cat)) grouped.set(cat, [])
+      grouped.get(cat)!.push(skill)
+    }
+    sections = CATEGORY_ORDER.filter((cat) => grouped.has(cat)).map((cat) => [cat, grouped.get(cat)!])
   }
 
-  const rows = CATEGORY_ORDER
-    .filter((cat) => grouped.has(cat))
-    .map((cat) => {
-      const catSkills = grouped.get(cat)!
+  const rows = sections
+    .map(([cat, catSkills]) => {
       const chips = catSkills.map((s) => skillChip(s, matchingSkillSet.has(s.toLowerCase()))).join('')
       return `
         <div style="margin-bottom:10px;">
-          <span style="font-family:${FONT};font-size:11px;font-weight:600;color:${WARM_GRAY};display:block;margin-bottom:5px;">${cat}</span>
+          <span style="font-family:${FONT};font-size:11px;font-weight:600;color:${WARM_GRAY};display:block;margin-bottom:5px;">${esc(cat)}</span>
           <div>${chips}</div>
         </div>`
     })
@@ -221,7 +227,7 @@ export function renderTenoraiCv(data: TenoraiCvData): string {
       `<p style="font-family:${FONT};font-size:13px;color:${CHARCOAL};margin:0;">${languages.map(esc).join(' · ')}</p>`
     : ''
 
-  const skillsHtml = renderSkillsSection(skills, matchingSkillSet)
+  const skillsHtml = renderSkillsSection(skills, matchingSkillSet, data.skillGroups)
   const experienceHtml = renderExperienceSection(experience)
   const educationHtml = renderEducationSection(education)
 

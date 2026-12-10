@@ -284,9 +284,16 @@ export default async function CandidateInPositionPage({
                 </button>
               </a>
             ) : null}
-            {candidate.cvDriveId && !(Array.isArray(cp.position.coreSkills) && cp.position.coreSkills.length > 0) ? (
-              <span className="self-center text-xs text-[#2F2C29]/60">Mark core skills in JD Intelligence to highlight them in the CV.</span>
-            ) : null}
+            {candidate.cvDriveId ? (() => {
+              const coreCount = Array.isArray(cp.position.coreSkills) ? cp.position.coreSkills.length : 0
+              return (
+                <span className="self-center text-xs text-[#2F2C29]/60">
+                  {coreCount === 0
+                    ? 'Mark core skills in JD Intelligence to highlight them in the CV.'
+                    : `${coreCount} core skill${coreCount === 1 ? '' : 's'} marked — mark more in JD Intelligence to highlight them`}
+                </span>
+              )
+            })() : null}
             {candidate.cvDriveId ? null : (
               <div className="inline-flex items-start gap-1.5 px-3 py-1.5 rounded-md bg-amber-50 border border-amber-200 max-w-xs">
                 <svg className="h-3.5 w-3.5 text-amber-500 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
