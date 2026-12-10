@@ -1,3 +1,4 @@
+import { skillsMatch } from '@/lib/talent-prefilter'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
@@ -7,10 +8,6 @@ import { fillCvExperienceFromDrive } from '@/lib/cv-experience'
 
 // Parsing a scanned CV can take up to ~120 s (lib/cv-experience CV_PARSE_TIMEOUT_MS)
 export const maxDuration = 180
-
-function normalizeSkill(s: string) {
-  return s.toLowerCase().replace(/[^a-z0-9]/g, '')
-}
 
 function str(v: unknown): string {
   if (typeof v === 'string') return v.trim()
@@ -179,17 +176,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const lastName = str(candidate.lastName)
     const anonymizedName = [firstName, lastName ? `${lastName.charAt(0).toUpperCase()}.` : ''].filter(Boolean).join(' ') || 'Candidate'
 
-    const positionSkillsNorm = [...strList(position.coreSkills), ...strList(position.jdSkills)]
-      .map(normalizeSkill)
-      .filter(Boolean)
-
+    // Highlight only candidate skills matching the position's CORE skills (whole-word, case/accent-insensitive)
+    const coreSkills = strList(position.coreSkills)
     const matchingSkillSet = new Set(
-      skills
-        .filter((skill) => {
-          const norm = normalizeSkill(skill)
-          return norm !== '' && positionSkillsNorm.some((ps) => ps.includes(norm) || norm.includes(ps))
-        })
-        .map((s) => s.toLowerCase())
+      skills.filter((skill) => coreSkills.some((cs) => skillsMatch(skill, cs))).map((s) => s.toLowerCase())
     )
 
     const years = candidate.yearsOfExperience

@@ -283,7 +283,11 @@ export default async function CandidateInPositionPage({
                   Tenarai CV
                 </button>
               </a>
-            ) : (
+            ) : null}
+            {candidate.cvDriveId && !(Array.isArray(cp.position.coreSkills) && cp.position.coreSkills.length > 0) ? (
+              <span className="self-center text-xs text-[#2F2C29]/60">Mark core skills in JD Intelligence to highlight them in the CV.</span>
+            ) : null}
+            {candidate.cvDriveId ? null : (
               <div className="inline-flex items-start gap-1.5 px-3 py-1.5 rounded-md bg-amber-50 border border-amber-200 max-w-xs">
                 <svg className="h-3.5 w-3.5 text-amber-500 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />

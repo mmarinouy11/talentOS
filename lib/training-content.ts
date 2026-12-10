@@ -109,7 +109,7 @@ export const TRAINING_SECTIONS: TrainingSection[] = [
       { title: 'Move Stage', text: 'Pick the next stage or a final state (Hired, On Hold, Dropped, Rejected). When closing a candidate from Applied or Contacted you can pick "No response" or "Not interested" as the reason.', link: 'pipeline-stages' },
       { title: 'Interviews', text: 'Add an interview for a stage, send the scheduling email, record feedback and the decision. To reschedule, edit the interview\'s date. "Cancel Interview" keeps it on record, but a cancelled interview does not count as a round.' },
       { title: 'Stage history', text: 'Every stage move with who made it, when and the notes — including automatic moves such as "Auto: email sent to candidate".' },
-      { title: 'Tenarai CV', text: '"Tenarai CV" builds the branded, anonymized CV. If the experience section can\'t be built, you see the reason with "Retry" and "Generate without experience" (which shows "Detailed experience available upon request.").' },
+      { title: 'Tenarai CV', text: '"Tenarai CV" builds the branded, anonymized CV. Only the candidate skills that match the position\'s core skills (starred in JD Intelligence) are highlighted; other skills appear as plain text. With no core skills marked, nothing is highlighted and a hint reminds you to mark them. If the experience section can\'t be built, you see the reason with "Retry" and "Generate without experience" (which shows "Detailed experience available upon request.").' },
     ],
     related: ['fit-score', 'pipeline-stages', 'profile'],
   },

@@ -100,6 +100,8 @@ Import from `lib/anthropic.ts`:
 
 ## Tenarai CV experience
 
+- Skill highlight: only candidate skills matching the position's coreSkills (`skillsMatch` from lib/talent-prefilter.ts, whole-word, case/accent-insensitive); no core skills → nothing highlighted + UI hint next to the Tenarai CV button
+
 - `GET /api/candidate-positions/[id]/tenarai-cv` first returns a "Preparing CV…" page that fetches `?render=1` and swaps the result in (maxDuration 180). No silent fallback: when the candidate has no stored `cvExperience`, `fillCvExperienceFromDrive()` (`lib/cv-experience.ts`) parses the stored CV (PDF or DOCX by content, 120 s timeout, fills ONLY empty fields: cvExperience, cvEducation, summary, skills); if experience still can't be built → error page "Couldn't build the experience section: <reason>" with Retry and "Generate without experience" (`?withoutExperience=1`, the only path to "Detailed experience available upon request.")
 - CV parser output limit 8192 tokens; a cut-off answer throws `ClaudeOutputTruncatedError` (lib/anthropic `failOnTruncation`), surfaced as the reason
 - Work history is stored at creation everywhere: portals (vendor, referral, direct apply) run `fillCvExperienceFromDrive` in the background; in-position "Create New" sends the /api/cv/upload experience/education
