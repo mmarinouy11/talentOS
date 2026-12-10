@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { NextResponse } from 'next/server'
+import { logAiUsage } from './ai-usage'
 
 let client: Anthropic | null = null
 
@@ -9,6 +10,16 @@ export function getAnthropic(): Anthropic {
       throw new AnthropicConfigError()
     }
     client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+    // Every messages.create call (helpers and direct callers alike) is logged to AiUsageLog
+    const messages = client.messages
+    const original = messages.create.bind(messages) as (...args: unknown[]) => Promise<unknown>
+    ;(messages as unknown as { create: (...args: unknown[]) => Promise<unknown> }).create = async (...args: unknown[]) => {
+      const res = await original(...args)
+      const r = res as { model?: string; usage?: Parameters<typeof logAiUsage>[1] }
+      const requested = (args[0] as { model?: string } | undefined)?.model
+      logAiUsage(requested ?? r.model ?? 'unknown', r.usage)
+      return res
+    }
   }
   return client
 }
@@ -118,4 +129,25 @@ export async function callClaudeJSON<T>(
   } catch {
     throw new Error(`Claude returned invalid JSON: ${text.slice(0, 200)}`)
   }
+}
+
+// JSON call with explicit system and user content blocks, so callers can place cache_control breakpoints
+export async function callClaudeJSONBlocks<T>(
+  model: keyof typeof MODELS,
+  system: Anthropic.TextBlockParam[],
+  content: Anthropic.TextBlockParam[],
+  options: ClaudeCallOptions = {},
+): Promise<T> {
+  const response = await getAnthropic().messages.create({
+    model: MODELS[model],
+    max_tokens: options.maxTokens ?? 4096,
+    system,
+    ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
+    messages: [{ role: 'user', content }],
+  })
+  if (options.failOnTruncation && response.stop_reason === 'max_tokens') throw new ClaudeOutputTruncatedError(options.maxTokens ?? 4096)
+  const block = response.content[0]
+  if (!block || block.type !== 'text') throw new Error('Unexpected response type from Claude')
+  const clean = block.text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim()
+  try { return JSON.parse(clean) as T } catch { throw new Error(`Claude returned invalid JSON: ${block.text.slice(0, 200)}`) }
 }

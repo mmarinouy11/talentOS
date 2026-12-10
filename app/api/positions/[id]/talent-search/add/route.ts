@@ -1,9 +1,10 @@
 import { auth } from '@/lib/auth'
+import { withAiFeature } from '@/lib/ai-usage'
 import { db } from '@/lib/db'
 import { NextResponse } from 'next/server'
 import { scoreCandidateForPosition } from '@/lib/fit-scorer'
 
-export async function POST(
+async function handlePOST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -70,4 +71,9 @@ export async function POST(
   }
 
   return NextResponse.json({ added: created }, { status: 201 })
+}
+
+// AI usage: calls made while handling this request are logged as "add-to-position"
+export async function POST(...args: Parameters<typeof handlePOST>) {
+  return withAiFeature('add-to-position', () => handlePOST(...args))
 }

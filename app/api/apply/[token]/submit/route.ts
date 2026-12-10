@@ -1,4 +1,5 @@
 import { db } from '@/lib/db'
+import { withAiFeature } from '@/lib/ai-usage'
 import { markPendingScore, retryPortalScoring } from '@/lib/portal-pending-score'
 import { cvTextForParser } from '@/lib/cv-parser'
 import { fillCvExperienceFromDrive } from '@/lib/cv-experience'
@@ -27,7 +28,7 @@ Return ONLY valid JSON with these exact fields:
   "linkedinUrl": the candidate's own LinkedIn profile URL (linkedin.com/in/...) if present, else null
 }`
 
-export async function POST(
+async function handlePOST(
   request: Request,
   { params }: { params: Promise<{ token: string }> }
 ) {
@@ -361,4 +362,9 @@ export async function POST(
     fitScore: scorePending ? null : Math.round(fitScore),
     message: 'Your application has been submitted successfully!',
   })
+}
+
+// AI usage: calls made while handling this request are logged as "portal"
+export async function POST(...args: Parameters<typeof handlePOST>) {
+  return withAiFeature('portal', () => handlePOST(...args))
 }

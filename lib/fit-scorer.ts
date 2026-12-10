@@ -1,9 +1,10 @@
 import { createHash } from 'crypto'
 import type { Prisma, SourceType } from '@prisma/client'
 import { db } from './db'
-import { callClaudeJSON, MODELS } from './anthropic'
+import { callClaudeJSON, callClaudeJSONBlocks, MODELS } from './anthropic'
 import { locationAllowed } from './location'
 import { loadCvTextForScoring, FIT_CV_TEXT_MAX_CHARS } from './cv-text'
+import { withAiFeature } from './ai-usage'
 import { HIRED_CANDIDATE_POSITION_WHERE, isPositionFulfilled } from './position-fulfillment'
 
 // Bump whenever the fit prompt, rubric or output shape changes: invalidates every cached score
@@ -111,6 +112,25 @@ Summary: ${candidate.summary ?? 'Not specified'}
 
 WORK HISTORY (parsed from the CV):
 ${workHistoryText(candidate.cvExperience)}`
+}
+
+// Prompt caching: the same text as before (so scores and the inputs hash are unchanged), sent as cacheable blocks —
+// system prompt + rubric (identical for every call), then the position block (identical across candidates in Find
+// Candidates, matching and bulk uploads), then the candidate block + CV text. Breakpoints after the first two.
+const JSON_SUFFIX = '\nRespond ONLY with valid JSON. No markdown, no backticks, no explanation.'
+function callFitModel(fullPrompt: string): Promise<Record<string, unknown>> {
+  const split = fullPrompt.indexOf('\n\nCANDIDATE:')
+  const positionPart = split > 0 ? fullPrompt.slice(0, split) : ''
+  const candidatePart = split > 0 ? fullPrompt.slice(split) : fullPrompt
+  return callClaudeJSONBlocks<Record<string, unknown>>(
+    'SMART',
+    [{ type: 'text', text: SYSTEM_PROMPT + JSON_SUFFIX, cache_control: { type: 'ephemeral' } }],
+    [
+      ...(positionPart ? [{ type: 'text' as const, text: positionPart, cache_control: { type: 'ephemeral' as const } }] : []),
+      { type: 'text', text: candidatePart },
+    ],
+    { temperature: 0 },
+  )
 }
 
 // The full CV text is appended only when an AI call is made. It is not part of the hash: it is derived from the
@@ -224,7 +244,7 @@ export async function getOrComputeFitScore(
   if (opts.cacheOnly) return null
 
   const full = await withCvText(prompt, candidate.cvDriveId)
-  const raw = await callClaudeJSON<Record<string, unknown>>(full.prompt, 'SMART', SYSTEM_PROMPT, { temperature: 0 })
+  const raw = await callFitModel(full.prompt)
   const normalized = normalizeResult(raw)
   // Failed score (no usable overall nor dimensions): never cached or stored
   if (!normalized) throw new FitScoreFailedError('the AI response had no usable fit score')
@@ -264,7 +284,7 @@ export async function fitPromptAndHash(candidateId: string, target: PositionLike
 // Same as getOrComputeFitScore's AI call: the full CV text is appended to the prompt from fitPromptAndHash
 export async function runFitPrompt(built: { prompt: string; cvDriveId: string | null }): Promise<FitScoreResult> {
   const full = await withCvText(built.prompt, built.cvDriveId)
-  const raw = await callClaudeJSON<Record<string, unknown>>(full.prompt, 'SMART', SYSTEM_PROMPT, { temperature: 0 })
+  const raw = await callFitModel(full.prompt)
   const normalized = normalizeResult(raw)
   if (!normalized) throw new FitScoreFailedError('the AI response had no usable fit score')
   return addNote(normalized, full.note)
@@ -445,21 +465,37 @@ export async function scoreCandidateForPosition(candidatePositionId: string): Pr
   }
 
   await applyFitResult(candidatePositionId, result)
+  // Better match is lazy: computed only when someone opens the candidate-in-position page (refreshBetterMatch)
+  return { ok: true, fitScore: result.fitScore }
+}
 
-  // The suggestion is best-effort: a failure here never loses the score saved above
+// Lazy Better match (candidate-in-position page only; never during bulk, portal, background or Find Candidates
+// scoring). Memoized per candidate-position + score time for 12 h so repeated page opens cost nothing.
+const betterMatchMemo = new Map<string, number>()
+const BETTER_MATCH_TTL_MS = 12 * 60 * 60 * 1000
+
+export async function refreshBetterMatch(candidatePositionId: string): Promise<{ changed: boolean }> {
+  const cp = await db.candidatePosition.findFirst({
+    where: { id: candidatePositionId },
+    include: { candidate: true },
+  })
+  if (!cp || cp.fitScore == null || cp.status !== 'ACTIVE') return { changed: false }
+  const key = `${cp.id}:${cp.fitScoredAt?.getTime() ?? 0}`
+  const at = betterMatchMemo.get(key)
+  if (at && Date.now() - at < BETTER_MATCH_TTL_MS) return { changed: false }
   let match: BetterMatch | null = null
   try {
-    match = await findBetterMatch(cp.candidate, cp.positionId, result.fitScore)
+    match = await withAiFeature('better-match', () => findBetterMatch(cp.candidate, cp.positionId, cp.fitScore!))
   } catch (err) {
     console.error(`[fit-scorer] Better-match lookup failed for candidatePosition ${candidatePositionId}:`, err)
+    return { changed: false }
   }
-  await db.candidatePosition.update({
-    where: { id: candidatePositionId },
-    data: {
-      suggestedPositionId: match?.positionId ?? null,
-      suggestedPositionScore: match?.score ?? null,
-      suggestedPositionReason: match?.reason ?? null,
-    },
-  })
-  return { ok: true, fitScore: result.fitScore }
+  betterMatchMemo.set(key, Date.now())
+  if (betterMatchMemo.size > 2000) betterMatchMemo.delete(betterMatchMemo.keys().next().value as string)
+  const next = { suggestedPositionId: match?.positionId ?? null, suggestedPositionScore: match?.score ?? null, suggestedPositionReason: match?.reason ?? null }
+  const changed = next.suggestedPositionId !== cp.suggestedPositionId || next.suggestedPositionScore !== cp.suggestedPositionScore
+  if (changed || next.suggestedPositionReason !== cp.suggestedPositionReason) {
+    await db.candidatePosition.update({ where: { id: candidatePositionId }, data: next })
+  }
+  return { changed }
 }

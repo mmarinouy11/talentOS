@@ -368,6 +368,7 @@ model CandidatePosition {
   stageHistory StageHistory[]
   interviews   Interview[]
   emailLogs    EmailLog[]
+  tenaraiCvSkillCaches TenaraiCvSkillCache[]
 
   @@unique([candidateId, positionId])
 }
@@ -776,4 +777,16 @@ model AiUsageLog {
 
   @@index([createdAt])
   @@index([feature, createdAt])
+}
+
+// Tenarai CV core-skill evidence + role-fit skill categories (one FAST call per candidate-position + CV version + core skills)
+model TenaraiCvSkillCache {
+  id                  String            @id @default(cuid())
+  candidatePositionId String
+  candidatePosition   CandidatePosition @relation(fields: [candidatePositionId], references: [id], onDelete: Cascade)
+  cacheKey            String
+  result              Json
+  createdAt           DateTime          @default(now())
+
+  @@unique([candidatePositionId, cacheKey])
 }

@@ -1,4 +1,5 @@
 import { db } from './db'
+import { withAiFeature } from './ai-usage'
 import { processBulkItem, refreshBatchStatus, BULK_UPLOAD_MAX_ATTEMPTS } from './bulk-upload'
 
 // DB-backed queue for bulk CV uploads: state lives in BulkUploadItem, so work survives restarts.
@@ -50,7 +51,7 @@ async function runLane() {
   for (;;) {
     const id = await claimNext()
     if (!id) return
-    await processBulkItem(id)
+    await withAiFeature('bulk-upload', () => processBulkItem(id))
   }
 }
 

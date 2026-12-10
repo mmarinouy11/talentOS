@@ -194,7 +194,7 @@ function WeightsCard({ settings }: { settings: Setting[] }) {
 export function SettingsForm({ settings }: { settings: Setting[] }) {
   const recruiterRows = RECRUITER_GROUP.map((key) => settings.find((s) => s.key === key)).filter(Boolean) as Setting[]
   const hasWeights = WEIGHT_KEYS.some(([k]) => settings.some((s) => s.key === k))
-  const excluded = new Set([...RECRUITER_GROUP, ...WEIGHT_KEYS.map(([k]) => k), 'RECRUITER_WEEKLY_LAST_SEND', 'RECRUITER_MONTHLY_LAST_SEND', 'EMAIL_HEADER_IMAGE_URL', 'SENDER_EMAIL', 'PIPELINE_REPORT_ENABLED', 'PIPELINE_REPORT_EMAILS', 'PIPELINE_REPORT_SEND_TIME', 'PIPELINE_REPORT_PERIOD_DAYS', 'PIPELINE_REPORT_CADENCE', 'PIPELINE_REPORT_WEEKLY_DAY', 'REDEPLOYMENT_LAST_SYNC', 'REDEPLOYMENT_LAST_DIGEST_AT', 'REDEPLOYMENT_LAST_DIGEST_RESULT', 'REDEPLOYMENT_HIRE_BACKFILL'])
+  const excluded = new Set([...RECRUITER_GROUP, ...WEIGHT_KEYS.map(([k]) => k), 'RECRUITER_WEEKLY_LAST_SEND', 'FIND_CANDIDATES_AUTO_MAX_DEFAULT_30', 'RECRUITER_MONTHLY_LAST_SEND', 'EMAIL_HEADER_IMAGE_URL', 'SENDER_EMAIL', 'PIPELINE_REPORT_ENABLED', 'PIPELINE_REPORT_EMAILS', 'PIPELINE_REPORT_SEND_TIME', 'PIPELINE_REPORT_PERIOD_DAYS', 'PIPELINE_REPORT_CADENCE', 'PIPELINE_REPORT_WEEKLY_DAY', 'REDEPLOYMENT_LAST_SYNC', 'REDEPLOYMENT_LAST_DIGEST_AT', 'REDEPLOYMENT_LAST_DIGEST_RESULT', 'REDEPLOYMENT_HIRE_BACKFILL'])
   const ordered = [
     ...DISPLAY_ORDER.map((key) => settings.find((s) => s.key === key)).filter(Boolean) as Setting[],
     ...settings.filter((s) => !excluded.has(s.key) && !DISPLAY_ORDER.includes(s.key)),

@@ -1,4 +1,5 @@
 import { extractPdfText, renderPdfToImages } from '@/lib/pdf-extract'
+import { withAiFeature } from './ai-usage'
 import { callClaudeJSON, getAnthropic, MODELS, ClaudeOutputTruncatedError } from '@/lib/anthropic'
 
 // Long work histories need room: 4096 truncated the JSON on CVs with many roles
@@ -93,7 +94,11 @@ async function parsePdfAsDocument(buffer: Buffer): Promise<ParsedCv> {
   return JSON.parse(clean) as ParsedCv
 }
 
-export async function parseCvFromBuffer(buffer: Buffer, kind: 'pdf' | 'docx' = 'pdf', context = 'unknown CV'): Promise<ParsedCv> {
+export function parseCvFromBuffer(buffer: Buffer, kind: 'pdf' | 'docx' = 'pdf', context = 'unknown CV'): Promise<ParsedCv> {
+  return withAiFeature('cv-parse', () => parseCvFromBufferInner(buffer, kind, context))
+}
+
+async function parseCvFromBufferInner(buffer: Buffer, kind: 'pdf' | 'docx', context: string): Promise<ParsedCv> {
   if (kind === 'docx') {
     const mammoth = await import('mammoth')
     const text = (await mammoth.extractRawText({ buffer })).value
