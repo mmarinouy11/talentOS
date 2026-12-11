@@ -38,13 +38,15 @@ export async function computeOutreach(monthStart: Date, monthEnd: Date, now: Dat
   const get = (rid: string) => { let s = out.get(rid); if (!s) { s = empty(); out.set(rid, s) } return s }
 
   // First contact per candidate-position, when it falls in the month
-  const firstContacts = await db.$queryRaw<{ cpId: string; recruiterId: string; contactedAt: Date }[]>`
-    SELECT sh."candidatePositionId" AS "cpId", cp."recruiterId", MIN(sh."movedAt") AS "contactedAt"
+  const firstContacts = await db.$queryRaw<{ cpId: string; recruiterId: string; contactedAt: Date; live: boolean }[]>`
+    SELECT sh."candidatePositionId" AS "cpId", cp."recruiterId", MIN(sh."movedAt") AS "contactedAt",
+      (cp."status" = 'ACTIVE' AND p."status" = 'OPEN' AND p."deletedAt" IS NULL) AS "live"
     FROM "StageHistory" sh
     JOIN "CandidatePosition" cp ON cp.id = sh."candidatePositionId"
     JOIN "Candidate" c ON c.id = cp."candidateId"
+    JOIN "Position" p ON p.id = cp."positionId"
     WHERE sh."toStage" = 'CONTACTED' AND cp."recruiterId" IS NOT NULL AND c."deletedAt" IS NULL
-    GROUP BY sh."candidatePositionId", cp."recruiterId"
+    GROUP BY sh."candidatePositionId", cp."recruiterId", cp."status", p."status", p."deletedAt"
     HAVING MIN(sh."movedAt") >= ${monthStart} AND MIN(sh."movedAt") <= ${monthEnd}
   `
   const ids = firstContacts.map((r) => r.cpId)
@@ -62,7 +64,9 @@ export async function computeOutreach(monthStart: Date, monthEnd: Date, now: Dat
     s.contacted++
     const contactedAt = new Date(fc.contactedAt)
     const outcome = (byCp.get(fc.cpId) ?? []).find((h) => h.movedAt > contactedAt && (FORWARD.has(h.toStage) || CLOSED.has(h.toStage)))
-    if (!outcome) { s.inProgress++; continue }
+    // No outcome yet: "in progress" only while the candidate-position is Active on an OPEN position (not cancelled,
+    // closed, filled or on hold); otherwise it stays counted as contacted but is not in progress
+    if (!outcome) { if (fc.live) s.inProgress++; continue }
     s.withOutcome++
     const isForward = FORWARD.has(outcome.toStage)
     const isNotInterested = CLOSED.has(outcome.toStage) && outcome.reason === 'NOT_INTERESTED'
@@ -76,7 +80,7 @@ export async function computeOutreach(monthStart: Date, monthEnd: Date, now: Dat
 
   // Awaiting response now, past the follow-up window
   const current = await db.candidatePosition.findMany({
-    where: { stage: 'CONTACTED', status: 'ACTIVE', candidate: { deletedAt: null }, position: { deletedAt: null } },
+    where: { stage: 'CONTACTED', status: 'ACTIVE', candidate: { deletedAt: null }, position: { deletedAt: null, status: 'OPEN' } },
     select: {
       id: true, recruiterId: true, stageEnteredAt: true, positionId: true,
       candidate: { select: { firstName: true, lastName: true } }, position: { select: { title: true, client: true } },

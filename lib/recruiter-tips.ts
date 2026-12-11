@@ -202,7 +202,7 @@ export async function detectRecruiterTips(
   for (const [title, e] of contacted) {
     tips.push({
       kind: 'contacted_overdue', priority: 2, weight: e.maxBd, positionTitle: title,
-      facts: { contactedWaiting: e.n, longestBusinessDaysWaiting: e.maxBd, followUpAfterBusinessDays: opts.followupDays },
+      facts: { stage: 'Contacted', status: 'waiting for a response', contactedWaiting: e.n, longestBusinessDaysWaiting: e.maxBd, followUpAfterBusinessDays: opts.followupDays },
       template: `${title}: ${e.n} contacted candidate${e.n === 1 ? '' : 's'} waiting more than ${opts.followupDays} business days (longest ${e.maxBd}). Follow up once, or close as "No response".`,
     })
   }
@@ -216,10 +216,26 @@ function numbersAllowed(text: string, tip: TipFact): boolean {
   return (text.match(/\d+/g) ?? []).every((n) => allowed.has(n))
 }
 
+// Pipeline stage / status words: a phrased tip may only use the ones present in its facts or template, and must keep
+// the stage/status the facts give (e.g. "Contacted", "waiting for a response"); otherwise the template is used
+const STAGE_TERMS = ['applied', 'contacted', 'screening', 'technical interview', 'manager interview', 'client interview', 'offer stage', 'hired', 'rejected', 'on hold', 'withdrawn', 'waiting for a response', 'no response', 'not interested']
+
+export function stageWordsKept(text: string, tip: TipFact): boolean {
+  const lower = text.toLowerCase()
+  const source = (JSON.stringify(tip.facts) + ' ' + tip.template).toLowerCase()
+  const required = [tip.facts.stage, tip.facts.status, tip.facts.mainStage].filter((v): v is string => typeof v === 'string').map((v) => v.toLowerCase())
+  if (!required.every((w) => lower.includes(w))) return false
+  const has = (hay: string, term: string) => new RegExp(`\\b${term.replace(/ /g, '\\s+')}\\b`).test(hay)
+  return STAGE_TERMS.every((term) => !has(lower, term) || has(source, term))
+}
+
 const PHRASE_SYSTEM = `You write short coaching tips for a recruiter's weekly email.
 Rules: one tip per input item, same order. Each tip: 1-2 sentences, positive and constructive, second person ("you"),
 names the position exactly as given and one concrete action. Use ONLY the facts given: never add numbers, names,
 dates or claims that are not in the facts. No words like "failing", "poor" or "bad".
+Keep every stage and status EXACTLY as written in the facts ("stage", "status", "mainStage", e.g. "Contacted",
+"waiting for a response"): repeat those words, and never replace them with another stage or status (such as "on hold",
+"rejected" or "screening").
 Return JSON: {"tips": ["...", "..."]}`
 
 export async function phraseTips(tips: TipFact[]): Promise<string[]> {
@@ -230,7 +246,7 @@ export async function phraseTips(tips: TipFact[]): Promise<string[]> {
     const out = Array.isArray(res.tips) ? res.tips : []
     return tips.map((t, i) => {
       const s = typeof out[i] === 'string' ? (out[i] as string).trim() : ''
-      return s && s.includes(t.positionTitle.split(' (')[0]) && numbersAllowed(s, t) ? s : t.template
+      return s && s.includes(t.positionTitle.split(' (')[0]) && numbersAllowed(s, t) && stageWordsKept(s, t) ? s : t.template
     })
   } catch (err) {
     console.warn('[recruiter-tips] Phrasing failed, using templates:', err instanceof Error ? err.message : err)
