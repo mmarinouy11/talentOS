@@ -4,10 +4,30 @@ import { db } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
 import { renderTenoraiCv, type CvExperienceEntry, type CvEducationEntry } from '@/lib/templates/tenarai-cv'
 import { availabilityLabel } from '@/lib/start-availability'
-import { fillCvExperienceFromDrive } from '@/lib/cv-experience'
+import { fillCvExperienceFromDrive, cvParseErrorReason } from '@/lib/cv-experience'
+import { getTenaraiCvDoc, anonymizeDoc, type CompletenessReport } from '@/lib/tenarai-cv-doc'
 
-// Parsing a scanned CV can take up to ~120 s (lib/cv-experience CV_PARSE_TIMEOUT_MS)
-export const maxDuration = 180
+// Full-fidelity generation (SMART, long output) or parsing a scanned CV can take a few minutes
+export const maxDuration = 300
+
+// Screen-only panels (shown above the preview in TalentOS, never printed / never part of the CV)
+const PANEL = 'font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;border-radius:6px;padding:12px 16px;'
+function completenessPanel(r: CompletenessReport): string {
+  const e = (t: string) => escHtml(t)
+  const missing = r.original.sections.filter((sec) => !r.generated.sections.some((g) => g.toLowerCase().split(' ').some((w) => w.length > 3 && sec.toLowerCase().includes(w))))
+  const warn = r.dropped.length > 0 || r.generated.roles < r.original.roles
+  const rows = r.dropped.map((d) => `<li><strong>${e(d.section)}:</strong> ${e(d.text)} <span style="color:#5E5751;">(${e(d.reason)})</span></li>`).join('')
+  return `<div style="${PANEL}background:${warn ? '#FFF7E6' : '#F5F0EB'};border:1px solid ${warn ? '#F0C36D' : '#E5E0D8'};color:#2F2C29;">
+<strong>Completeness check</strong> <span style="color:#5E5751;">(only visible in TalentOS, not part of the CV)</span><br/>
+Roles: ${r.original.roles || '?'} in the original → ${r.generated.roles} in this CV · Bullets: ${r.original.bullets || '?'} → ${r.generated.bullets}<br/>
+Sections in the original: ${e(r.original.sections.join(', ') || '—')}<br/>
+Sections in this CV: ${e(r.generated.sections.join(', ') || '—')}${missing.length ? `<br/><strong>Possibly missing:</strong> ${e(missing.join(', '))}` : ''}
+${r.dropped.length ? `<div style="margin-top:6px;"><strong>Dropped items (${r.dropped.length})</strong> — check before sending:<ul style="margin:4px 0 0 18px;">${rows}</ul></div>` : '<div style="margin-top:6px;">Nothing was dropped.</div>'}
+</div>`
+}
+function fallbackPanel(reason: string): string {
+  return `<div style="${PANEL}background:#FFF7E6;border:1px solid #F0C36D;color:#2F2C29;"><strong>Built from the parsed profile, not the full original CV</strong> — ${escHtml(reason)}. Some content may be missing; reload to try again. <span style="color:#5E5751;">(Only visible in TalentOS.)</span></div>`
+}
 
 function str(v: unknown): string {
   if (typeof v === 'string') return v.trim()
@@ -30,6 +50,8 @@ function sanitizeExperience(v: unknown): CvExperienceEntry[] {
     .map((e) => ({
       title: str(e.title),
       company: str(e.company),
+      client: str(e.client) || null,
+      employmentType: str(e.employmentType) || null,
       startDate: str(e.startDate),
       endDate: str(e.endDate),
       bullets: strList(e.bullets),
@@ -147,6 +169,45 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       return errorPage(410, 'Position removed', 'This position was deleted, so the CV is not available from here.')
     }
 
+    const firstName0 = str(candidate.firstName)
+    const lastName0 = str(candidate.lastName)
+    const coreSkills0 = strList(position.coreSkills)
+    const years0 = candidate.yearsOfExperience
+    const header = {
+      anonymizedName: [firstName0, lastName0 ? `${lastName0.charAt(0).toUpperCase()}.` : ''].filter(Boolean).join(' ') || 'Candidate',
+      positionTitle: str(position.title) || 'Open position',
+      country: str(candidate.country) || null,
+      seniority: null,
+      availability: availabilityLabel(candidate.startAvailability),
+      yearsOfExperience: typeof years0 === 'number' && Number.isFinite(years0) && years0 > 0 ? years0 : null,
+    }
+    const htmlResponse = (html: string) => new NextResponse(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } })
+
+    // Preferred path: full-fidelity CV from the original CV text (cached per candidate-position + CV file)
+    let fallbackReason: string | null = candidate.cvDriveId ? null : 'there is no CV file on this candidate'
+    if (candidate.cvDriveId && !withoutExperience) {
+      try {
+        const doc = anonymizeDoc(await getTenaraiCvDoc({ candidatePositionId: cp.id, cvDriveId: candidate.cvDriveId, positionTitle: str(position.title), coreSkills: coreSkills0 }), lastName0)
+        return htmlResponse(renderTenoraiCv({
+          ...header,
+          summary: doc.summary,
+          skills: doc.skills,
+          matchingSkillSet: new Set(doc.highlight.map((x) => x.toLowerCase())),
+          skillGroups: doc.skillGroups,
+          languages: doc.languages.map((l) => (l.level ? `${l.name} — ${l.level}` : l.name)),
+          experience: doc.experience,
+          education: doc.education,
+          highlights: doc.highlights,
+          certifications: doc.certifications,
+          publications: doc.publications,
+          screenPanelHtml: completenessPanel(doc.report),
+        }))
+      } catch (err) {
+        fallbackReason = `full CV generation failed: ${cvParseErrorReason(err)}`
+        console.error(`[tenarai-cv] Full generation failed for candidatePosition ${id}, using the parsed profile:`, err instanceof Error ? err.message : err)
+      }
+    }
+
     let experience = sanitizeExperience(candidate.cvExperience)
     let education = sanitizeEducation(candidate.cvEducation)
     let skills = strList(candidate.skills)
@@ -203,6 +264,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       languages: strList(candidate.languages),
       experience,
       education,
+      screenPanelHtml: fallbackReason && !withoutExperience ? fallbackPanel(fallbackReason) : undefined,
     })
 
     return new NextResponse(html, {

@@ -95,6 +95,8 @@ export interface CvExperienceEntry {
   startDate: string
   endDate: string
   bullets: string[]
+  client?: string | null
+  employmentType?: string | null
 }
 
 export interface CvEducationEntry {
@@ -119,6 +121,12 @@ export interface TenoraiCvData {
   languages: string[]
   experience: CvExperienceEntry[]
   education: CvEducationEntry[]
+  // Full-fidelity generation (lib/tenarai-cv-doc); all optional
+  highlights?: string[]
+  certifications?: string[]
+  publications?: string[]
+  // Screen-only HTML shown above the CV in TalentOS (completeness check / fallback note); hidden when printing
+  screenPanelHtml?: string
 }
 
 function sectionHeader(title: string): string {
@@ -190,7 +198,7 @@ function renderExperienceSection(experience: CvExperienceEntry[]): string {
           <span style="font-family:${FONT};font-size:14px;font-weight:700;color:${CARBON};">${esc(e.title)}</span>
           <span style="font-family:${FONT};font-size:12px;color:${WARM_GRAY};white-space:nowrap;">${dates}</span>
         </div>
-        <span style="font-family:${FONT};font-size:13px;color:${WARM_GRAY};font-style:italic;display:block;margin-top:1px;">${esc(e.company)}</span>
+        <span style="font-family:${FONT};font-size:13px;color:${WARM_GRAY};font-style:italic;display:block;margin-top:1px;">${[e.company, e.client ? `Client: ${e.client}` : '', e.employmentType ?? ''].filter(Boolean).map(esc).join(' · ')}</span>
         ${bullets}
       </div>`
   }).join('')
@@ -230,6 +238,12 @@ export function renderTenoraiCv(data: TenoraiCvData): string {
   const skillsHtml = renderSkillsSection(skills, matchingSkillSet, data.skillGroups)
   const experienceHtml = renderExperienceSection(experience)
   const educationHtml = renderEducationSection(education)
+  const listSection = (title: string, items?: string[]) => items?.length
+    ? sectionHeader(title) + `<ul style="margin:0;padding-left:18px;color:${CHARCOAL};font-size:13px;line-height:1.65;font-family:${FONT};">${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`
+    : ''
+  const highlightsHtml = listSection('Key Highlights', data.highlights)
+  const certificationsHtml = listSection('Certifications', data.certifications)
+  const publicationsHtml = listSection('Publications', data.publications)
 
   const toolbar = `
     <div class="toolbar" style="position:fixed;top:0;left:0;right:0;z-index:999;background:${CARBON};display:flex;align-items:center;justify-content:space-between;padding:10px 24px;font-family:${FONT};">
@@ -254,13 +268,14 @@ export function renderTenoraiCv(data: TenoraiCvData): string {
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: ${WHITE}; }
   @media print {
-    .toolbar, .toolbar-spacer { display: none !important; }
+    .toolbar, .toolbar-spacer, .screen-only { display: none !important; }
     body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
 </style>
 </head>
 <body>
 ${toolbar}
+${data.screenPanelHtml ? `<div class="screen-only" style="max-width:780px;margin:16px auto 0 auto;">${data.screenPanelHtml}</div>` : ''}
 <div style="max-width:780px;margin:0 auto;padding:48px 56px;background:${WHITE};">
 
   <!-- Header -->
@@ -276,9 +291,12 @@ ${toolbar}
   <div style="border-top:1px solid ${LIGHT_BORDER};margin-bottom:4px;"></div>
 
   ${summaryHtml}
+  ${highlightsHtml}
   ${skillsHtml}
   ${experienceHtml}
   ${educationHtml}
+  ${certificationsHtml}
+  ${publicationsHtml}
   ${languagesHtml}
 
   ${footer}

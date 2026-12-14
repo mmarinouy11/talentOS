@@ -17,12 +17,12 @@ Return ONLY valid JSON with these exact fields:
   "seniority": one of "JUNIOR"|"MID"|"SENIOR"|"STAFF"|"PRINCIPAL" or null,
   "yearsOfExperience": number or null,
   "skills": array of strings,
-  "languages": array of strings — spoken/written human languages only,
+  "languages": array of objects { "name": string, "level": string or null } — spoken/written human languages only, level exactly as stated in the CV (e.g. "Native", "Fluent", "C1"), null when not stated,
   "summary": string or null,
   "strengths": array of strings,
   "risks": array of strings,
   "currentCompensation": number or null,
-  "experience": array of objects with shape { "title": string, "company": string, "startDate": string, "endDate": string, "bullets": string[] } — one entry per job, bullets are key achievements/responsibilities (2-4 per role), dates like "Jan 2021" or "2019",
+  "experience": array of objects with shape { "title": string, "company": string, "client": string or null, "employmentType": string or null, "startDate": string, "endDate": string, "bullets": string[] } — one entry per job; client = the end client when the CV names one; employmentType exactly as stated (e.g. "Part-time", "Contract", "Freelance"), null when not stated; bullets: up to 8 per role, close to the original wording (when a role has more than 8, keep the most specific ones); dates like "Jan 2021" or "2019",
   "education": array of objects with shape { "degree": string, "institution": string, "year": string or null } — one entry per qualification
 }
 Rules:
@@ -34,6 +34,7 @@ Rules:
 - risks: 1-3 potential concerns visible from the CV (gaps, short tenures, etc.)
 - currentCompensation: monthly USD amount if stated, else null
 - "experience" and "education" must be arrays (empty array [] if not found)
+- Never invent or generalize: every bullet, skill and fact must come from the source CV; do not merge bullets or add claims that are not there
 - No markdown, no explanation, only the JSON object`
 
 export interface ParsedCv {
@@ -46,12 +47,14 @@ export interface ParsedCv {
   seniority: 'JUNIOR' | 'MID' | 'SENIOR' | 'STAFF' | 'PRINCIPAL' | null
   yearsOfExperience: number | null
   skills: string[]
+  // "English (Fluent)" strings (backward compatible); levels also in languageLevels
   languages: string[]
+  languageLevels?: { name: string; level: string | null }[]
   summary: string | null
   strengths: string[]
   risks: string[]
   currentCompensation: number | null
-  experience: { title: string; company: string; startDate: string; endDate: string; bullets: string[] }[]
+  experience: { title: string; company: string; client?: string | null; employmentType?: string | null; startDate: string; endDate: string; bullets: string[] }[]
   education: { degree: string; institution: string; year?: string }[]
 }
 
@@ -78,6 +81,7 @@ async function parsePdfAsDocument(buffer: Buffer): Promise<ParsedCv> {
   const response = await getAnthropic().messages.create({
     model: MODELS.SMART,
     max_tokens: CV_PARSE_MAX_TOKENS,
+    temperature: 0,
     system: CV_PARSE_SYSTEM_PROMPT,
     messages: [{
       role: 'user',
@@ -94,8 +98,23 @@ async function parsePdfAsDocument(buffer: Buffer): Promise<ParsedCv> {
   return JSON.parse(clean) as ParsedCv
 }
 
+// Languages may come back as { name, level } objects (new prompt) or plain strings (old answers): callers always get
+// strings ("English (Fluent)") in languages, and the structured form in languageLevels
+export function normalizeParsedCv(raw: ParsedCv): ParsedCv {
+  const levels: { name: string; level: string | null }[] = []
+  for (const l of (Array.isArray(raw.languages) ? raw.languages : []) as unknown[]) {
+    if (typeof l === 'string' && l.trim()) levels.push({ name: l.trim(), level: null })
+    else if (l && typeof l === 'object') {
+      const o = l as { name?: unknown; level?: unknown }
+      const name = typeof o.name === 'string' ? o.name.trim() : ''
+      if (name) levels.push({ name, level: typeof o.level === 'string' && o.level.trim() ? o.level.trim() : null })
+    }
+  }
+  return { ...raw, languages: levels.map((l) => (l.level ? `${l.name} (${l.level})` : l.name)), languageLevels: levels }
+}
+
 export function parseCvFromBuffer(buffer: Buffer, kind: 'pdf' | 'docx' = 'pdf', context = 'unknown CV'): Promise<ParsedCv> {
-  return withAiFeature('cv-parse', () => parseCvFromBufferInner(buffer, kind, context))
+  return withAiFeature('cv-parse', () => parseCvFromBufferInner(buffer, kind, context)).then(normalizeParsedCv)
 }
 
 async function parseCvFromBufferInner(buffer: Buffer, kind: 'pdf' | 'docx', context: string): Promise<ParsedCv> {
@@ -107,7 +126,7 @@ async function parseCvFromBufferInner(buffer: Buffer, kind: 'pdf' | 'docx', cont
       `Parse this CV and return the structured JSON:\n\n${cvTextForParser(text, context)}`,
       'FAST',
       CV_PARSE_SYSTEM_PROMPT,
-      { maxTokens: CV_PARSE_MAX_TOKENS, failOnTruncation: true },
+      { maxTokens: CV_PARSE_MAX_TOKENS, failOnTruncation: true, temperature: 0 },
     )
   }
 
@@ -133,6 +152,7 @@ async function parseCvFromBufferInner(buffer: Buffer, kind: 'pdf' | 'docx', cont
     const response = await anthropic.messages.create({
       model: MODELS.SMART,
       max_tokens: CV_PARSE_MAX_TOKENS,
+      temperature: 0,
       system: CV_PARSE_SYSTEM_PROMPT,
       messages: [{
         role: 'user',
@@ -150,6 +170,6 @@ async function parseCvFromBufferInner(buffer: Buffer, kind: 'pdf' | 'docx', cont
     `Parse this CV and return the structured JSON:\n\n${cvTextForParser(text, context)}`,
     'FAST',
     CV_PARSE_SYSTEM_PROMPT,
-    { maxTokens: CV_PARSE_MAX_TOKENS, failOnTruncation: true },
+    { maxTokens: CV_PARSE_MAX_TOKENS, failOnTruncation: true, temperature: 0 },
   )
 }
