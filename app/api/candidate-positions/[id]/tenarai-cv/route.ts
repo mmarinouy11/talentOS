@@ -1,4 +1,4 @@
-import { skillsMatch } from '@/lib/talent-prefilter'
+import { getTenaraiCvSkills } from '@/lib/tenarai-cv-skills'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
@@ -176,11 +176,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const lastName = str(candidate.lastName)
     const anonymizedName = [firstName, lastName ? `${lastName.charAt(0).toUpperCase()}.` : ''].filter(Boolean).join(' ') || 'Candidate'
 
-    // Highlight only candidate skills matching the position's CORE skills (whole-word, case/accent-insensitive)
+    // Core-skill highlight with evidence + role-fit categories (one cached FAST call; literal matching on failure)
     const coreSkills = strList(position.coreSkills)
-    const matchingSkillSet = new Set(
-      skills.filter((skill) => coreSkills.some((cs) => skillsMatch(skill, cs))).map((s) => s.toLowerCase())
-    )
+    const skillInfo = await getTenaraiCvSkills({
+      candidatePositionId: cp.id,
+      cvVersion: str(candidate.cvDriveId),
+      positionTitle: str(position.title),
+      coreSkills,
+      skills,
+      experience,
+    })
+    const matchingSkillSet = new Set(skillInfo.highlight.map((s) => s.toLowerCase()))
 
     const years = candidate.yearsOfExperience
     const html = renderTenoraiCv({
@@ -193,6 +199,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       summary,
       skills,
       matchingSkillSet,
+      skillGroups: skillInfo.groups,
       languages: strList(candidate.languages),
       experience,
       education,

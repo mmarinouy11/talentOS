@@ -336,7 +336,8 @@ export async function sendEmail({
 }
 
 // Email templates that never trigger the Applied → Contacted auto-move
-const NO_AUTO_CONTACT_TEMPLATES = new Set(['rejection'])
+// Scheduling emails don't count as outreach: a candidate being scheduled already showed interest
+const NO_AUTO_CONTACT_TEMPLATES = new Set(['rejection', 'scheduling_request'])
 
 // A recruiter emailed the candidate from TalentOS: an ACTIVE candidate-position still at APPLIED moves to CONTACTED
 // (never backwards, never from any other stage). Best-effort: never fails the send.

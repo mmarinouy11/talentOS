@@ -5,9 +5,9 @@ import { db } from './db'
 // innermost label wins (e.g. CV parsing inside a bulk upload is "cv-parse"). Unlabelled calls are "other".
 export type AiFeature =
   | 'add-to-position' | 're-score' | 'find-candidates' | 'better-match' | 'redeployment-matching' | 'portal'
-  | 'bulk-upload' | 'cv-parse' | 'cv-experience' | 'recruiter-tips' | 'other'
+  | 'bulk-upload' | 'cv-parse' | 'cv-experience' | 'recruiter-tips' | 'tenarai-cv' | 'other'
 
-export const AI_FEATURES: AiFeature[] = ['add-to-position', 're-score', 'find-candidates', 'better-match', 'redeployment-matching', 'portal', 'bulk-upload', 'cv-parse', 'cv-experience', 'recruiter-tips', 'other']
+export const AI_FEATURES: AiFeature[] = ['add-to-position', 're-score', 'find-candidates', 'better-match', 'redeployment-matching', 'portal', 'bulk-upload', 'cv-parse', 'cv-experience', 'recruiter-tips', 'tenarai-cv', 'other']
 
 const store = new AsyncLocalStorage<{ feature: AiFeature }>()
 
