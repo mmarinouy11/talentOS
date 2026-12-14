@@ -13,7 +13,8 @@ import { cleanCvText } from '@/lib/cv-text'
 import { detectCvKind } from '@/lib/cv-experience'
 import { validateAnswer, literalHighlight } from '@/lib/tenarai-cv-skills'
 
-const VERSION = 'tcv-doc-v1'
+// v2: titles/dates always kept (aliases, MM/YYYY, Present); bumping invalidates every cached Tenarai CV
+const VERSION = 'tcv-doc-v2'
 const MAX_TOKENS = 16000
 const MAX_SOURCE_CHARS = 60_000
 const MAX_BULLETS = 8
@@ -39,6 +40,22 @@ export interface TenaraiCvDoc {
   skillGroups: { category: string; skills: string[] }[] | null
   highlight: string[]
   report: CompletenessReport
+}
+
+// Dates as MM/YYYY when month and year are known; any "current" word → Present
+const CURRENT = /^(present|current|currently|now|today|actual|actualidad|actualmente|atual|atualmente|presente|hoy|hoje|ongoing|to date)$/i
+const MONTHS: Record<string, string> = { jan: '01', ene: '01', feb: '02', fev: '02', mar: '03', apr: '04', abr: '04', may: '05', mai: '05', jun: '06', jul: '07', aug: '08', ago: '08', sep: '09', set: '09', oct: '10', out: '10', nov: '11', dec: '12', dic: '12', dez: '12' }
+export function formatCvDate(d: string): string {
+  const t = d.trim().replace(/[.,]$/, '')
+  if (!t) return ''
+  if (CURRENT.test(t)) return 'Present'
+  let m = t.match(/^(\d{1,2})[/.-](\d{4})$/)
+  if (m) return `${m[1].padStart(2, '0')}/${m[2]}`
+  m = t.match(/^(\d{4})[/.-](\d{1,2})$/)
+  if (m) return `${m[2].padStart(2, '0')}/${m[1]}`
+  m = t.match(/^([A-Za-zÀ-ÿ]{3,})\.?\s+(?:de\s+)?(\d{4})$/)
+  if (m) { const mm = MONTHS[m[1].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().slice(0, 3)]; if (mm) return `${mm}/${m[2]}` }
+  return t
 }
 
 // ── Invention check ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -100,7 +117,8 @@ async function loadSource(cvDriveId: string): Promise<Source> {
 
 const SYSTEM = `You turn a candidate's original CV into the content of a client-ready CV for one position. FIDELITY IS THE TOP PRIORITY.
 Rules:
-- Keep EVERY role: title, company, client (when named), employment type exactly as written (e.g. "Part-time", "Contract", "Freelance"; null if not stated) and dates as written.
+- Keep EVERY role: title, company, client (when named), employment type exactly as written (e.g. "Part-time", "Contract", "Freelance"; null if not stated) and dates.
+- EVERY role must have its own "title" and "startDate", even when several roles share the same title (repeat it) or are concurrent. Dates as MM/YYYY when the month is known (else YYYY); a current role has "endDate": "Present" (also for "Current", "Actual", "Atual", "Presente").
 - Bullets: keep all of them, up to ${MAX_BULLETS} per role; if a role has more, keep the most specific ones (names, systems, numbers), never the generic ones. Light editing only: grammar, consistent tense, translation into English when the original is in another language. Never merge, generalize, shorten away specifics or add anything.
 - NEVER invent: every bullet, highlight, skill, project, certification and number must come from the original.
 - Summary: keep the original summary's content and specifics, only tighten wording. If the CV has no summary, null.
@@ -157,15 +175,29 @@ export function buildDoc(raw: Raw, sourceText: string | null, coreSkills: string
   }
 
   const experience: DocRole[] = objs(raw.experience).map((e) => {
-    const role = `${s(e.title)}${s(e.company) ? ` — ${s(e.company)}` : ''}`
+    const title = s(e.title) || s(e.role) || s(e.position) || s(e.jobTitle)
+    let startDate = s(e.startDate) || s(e.start) || s(e.from)
+    let endDate = s(e.endDate) || s(e.end) || s(e.to)
+    const range = s(e.dates) || s(e.period) || s(e.duration)
+    if ((!startDate || !endDate) && range) {
+      const [a, b] = range.split(/\s*(?:–|—|-|to|a|até|hasta)\s+|\s+[–—-]\s*/i)
+      startDate ||= (a ?? '').trim(); endDate ||= (b ?? '').trim()
+    }
+    const company = s(e.company) || s(e.employer)
+    const role = `${title}${company ? ` — ${company}` : ''}`
     const all = list(e.bullets)
     all.slice(MAX_BULLETS).forEach((b) => dropped.push({ section: role, text: b, reason: `More than ${MAX_BULLETS} bullets in this role` }))
     return {
-      title: s(e.title), company: s(e.company), client: s(e.client) || null, employmentType: s(e.employmentType) || null,
-      startDate: s(e.startDate), endDate: s(e.endDate),
+      title, company, client: s(e.client) || null, employmentType: s(e.employmentType) || null,
+      startDate: formatCvDate(startDate), endDate: formatCvDate(endDate),
       bullets: all.slice(0, MAX_BULLETS).filter((b) => keep(role, b)),
     }
   }).filter((r) => r.title || r.company)
+  // Roles missing a title or a start date are flagged in the completeness check (never silently hidden)
+  for (const r of experience) {
+    const missing = [!r.title && 'title', !r.startDate && 'start date'].filter(Boolean).join(' and ')
+    if (missing) dropped.push({ section: r.company || r.title || 'Role', text: `${r.title || '(no title)'} — ${r.company || '(no company)'}`, reason: `Role is missing its ${missing} — check the original CV` })
+  }
   const highlights = list(raw.highlights).filter((h) => keep('Key Highlights', h))
   const certifications = list(raw.certifications).filter((c) => keep('Certifications', c, true))
   const publications = list(raw.publications).filter((p) => keep('Publications', p))

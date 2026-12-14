@@ -22,7 +22,7 @@ function completenessPanel(r: CompletenessReport): string {
 Roles: ${r.original.roles || '?'} in the original → ${r.generated.roles} in this CV · Bullets: ${r.original.bullets || '?'} → ${r.generated.bullets}<br/>
 Sections in the original: ${e(r.original.sections.join(', ') || '—')}<br/>
 Sections in this CV: ${e(r.generated.sections.join(', ') || '—')}${missing.length ? `<br/><strong>Possibly missing:</strong> ${e(missing.join(', '))}` : ''}
-${r.dropped.length ? `<div style="margin-top:6px;"><strong>Dropped items (${r.dropped.length})</strong> — check before sending:<ul style="margin:4px 0 0 18px;">${rows}</ul></div>` : '<div style="margin-top:6px;">Nothing was dropped.</div>'}
+${r.dropped.length ? `<div style="margin-top:6px;"><strong>Items to check (${r.dropped.length})</strong> — dropped content and roles missing a title or start date; check before sending:<ul style="margin:4px 0 0 18px;">${rows}</ul></div>` : '<div style="margin-top:6px;">Nothing was dropped.</div>'}
 </div>`
 }
 function fallbackPanel(reason: string): string {
