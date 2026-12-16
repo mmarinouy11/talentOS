@@ -4,6 +4,7 @@ import { RedeployBadge, LwdChip } from '@/components/app/RedeployBadge'
 import { AvailabilityLabel } from '@/components/app/AvailabilityLabel'
 import { LinkedInExportWarning } from '@/components/app/LinkedInExportWarning'
 import { BetterMatchLoader } from '@/components/app/BetterMatchLoader'
+import { qualifiesForAutoBetterMatch, getBetterMatchTriggerScore } from '@/lib/fit-scorer'
 import { db } from '@/lib/db'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
@@ -57,6 +58,7 @@ export default async function CandidateInPositionPage({
   })
 
   if (!cp) notFound()
+  const betterMatchTrigger = await getBetterMatchTriggerScore()
 
   const { candidate, position } = cp
   const hoursBaseline = await getMonthlyHoursBaseline()
@@ -121,7 +123,7 @@ export default async function CandidateInPositionPage({
           )}
         </p>
         {candidate.cvDriveId && <div className="mt-2"><LinkedInExportWarning candidateId={candidate.id} /></div>}
-        <BetterMatchLoader candidatePositionId={cp.id} />
+        <BetterMatchLoader candidatePositionId={cp.id} auto={qualifiesForAutoBetterMatch(cp, betterMatchTrigger)} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[55%_45%] gap-4">

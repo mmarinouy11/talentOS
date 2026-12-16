@@ -54,8 +54,12 @@ export interface FitScoreResult {
 export const BETTER_MATCH_MIN_DELTA_DEFAULT = 8
 // Default absolute floor for a suggested position's real score (SystemSettings BETTER_MATCH_MIN_SCORE)
 export const BETTER_MATCH_MIN_SCORE_DEFAULT = 70
+// Automatic Better match only below this current score (SystemSettings BETTER_MATCH_TRIGGER_SCORE)
+export const BETTER_MATCH_TRIGGER_SCORE_DEFAULT = 80
+export const BETTER_MATCH_AUTO_STAGES = ['APPLIED', 'CONTACTED', 'SCREENING'] as const
 // Positions the cheap shortlist step may pass on to real scoring
-const SHORTLIST_SIZE = 2
+// Only the single best shortlisted position gets a real (SMART) score
+const SHORTLIST_SIZE = 1
 
 type ScoringCandidate = {
   id: string; firstName: string; lastName: string; seniority: string | null; yearsOfExperience: number | null
@@ -304,6 +308,15 @@ export function getBetterMatchMinScore(): Promise<number> {
   return numberSetting('BETTER_MATCH_MIN_SCORE', BETTER_MATCH_MIN_SCORE_DEFAULT)
 }
 
+export function getBetterMatchTriggerScore(): Promise<number> {
+  return numberSetting('BETTER_MATCH_TRIGGER_SCORE', BETTER_MATCH_TRIGGER_SCORE_DEFAULT)
+}
+
+// Automatic computation only for early-stage ACTIVE candidate-positions whose current score is below the trigger
+export function qualifiesForAutoBetterMatch(cp: { status: string; stage: string; fitScore: number | null }, trigger: number): boolean {
+  return cp.status === 'ACTIVE' && cp.fitScore != null && cp.fitScore < trigger && (BETTER_MATCH_AUTO_STAGES as readonly string[]).includes(cp.stage)
+}
+
 // Absolute floor for suggesting a position: its own minimum for the candidate's source
 // (vendor/referral → vendorMinFitScore, direct → directMinFitScore), else BETTER_MATCH_MIN_SCORE
 export function betterMatchFloor(
@@ -400,8 +413,9 @@ export async function findBetterMatch(
   candidate: ScoringCandidate,
   currentPositionId: string,
   currentScore: number,
+  othersIn?: OtherPosition[],
 ): Promise<BetterMatch | null> {
-  const others = await findOtherPositions(currentPositionId, candidate)
+  const others = othersIn ?? await findOtherPositions(currentPositionId, candidate)
   if (others.length === 0) return null
   const [shortlist, minDelta, minScore] = await Promise.all([
     shortlistOtherPositions(candidate, others), getBetterMatchMinDelta(), getBetterMatchMinScore(),
@@ -470,28 +484,39 @@ export async function scoreCandidateForPosition(candidatePositionId: string): Pr
 }
 
 // Lazy Better match (candidate-in-position page only; never during bulk, portal, background or Find Candidates
-// scoring). Memoized per candidate-position + score time for 12 h so repeated page opens cost nothing.
-const betterMatchMemo = new Map<string, number>()
-const BETTER_MATCH_TTL_MS = 12 * 60 * 60 * 1000
+// scoring). Automatic only for ACTIVE candidate-positions in Applied / Contacted / Screening whose current score is
+// below BETTER_MATCH_TRIGGER_SCORE; others only on demand ("Check for a better match", force=true).
+// Computed once per candidate-position and kept until its inputs change: candidate profile/CV (updatedAt, cvDriveId),
+// the current score, or the set of open positions considered. The real scores themselves are cached in FitScoreCache.
+// The inputs key lives in memory, so after a restart the first check repeats only the cheap shortlist call.
+const betterMatchMemo = new Map<string, string>()
 
-export async function refreshBetterMatch(candidatePositionId: string): Promise<{ changed: boolean }> {
+export type BetterMatchOutcome = { changed: boolean; skipped?: 'not-eligible' | 'unchanged' | 'no-score' }
+
+export async function refreshBetterMatch(candidatePositionId: string, opts: { force?: boolean } = {}): Promise<BetterMatchOutcome> {
   const cp = await db.candidatePosition.findFirst({
     where: { id: candidatePositionId },
     include: { candidate: true },
   })
-  if (!cp || cp.fitScore == null || cp.status !== 'ACTIVE') return { changed: false }
-  const key = `${cp.id}:${cp.fitScoredAt?.getTime() ?? 0}`
-  const at = betterMatchMemo.get(key)
-  if (at && Date.now() - at < BETTER_MATCH_TTL_MS) return { changed: false }
+  if (!cp || cp.fitScore == null || cp.status !== 'ACTIVE') return { changed: false, skipped: 'no-score' }
+  if (!opts.force && !qualifiesForAutoBetterMatch(cp, await getBetterMatchTriggerScore())) return { changed: false, skipped: 'not-eligible' }
+
+  const others = await findOtherPositions(cp.positionId, cp.candidate)
+  const inputsKey = [
+    cp.candidate.updatedAt.getTime(), cp.candidate.cvDriveId ?? '', cp.fitScore, cp.fitScoredAt?.getTime() ?? 0,
+    others.map((o) => o.id).sort().join(','),
+  ].join('|')
+  if (betterMatchMemo.get(cp.id) === inputsKey) return { changed: false, skipped: 'unchanged' }
+
   let match: BetterMatch | null = null
   try {
-    match = await withAiFeature('better-match', () => findBetterMatch(cp.candidate, cp.positionId, cp.fitScore!))
+    match = await withAiFeature('better-match', () => findBetterMatch(cp.candidate, cp.positionId, cp.fitScore!, others))
   } catch (err) {
     console.error(`[fit-scorer] Better-match lookup failed for candidatePosition ${candidatePositionId}:`, err)
     return { changed: false }
   }
-  betterMatchMemo.set(key, Date.now())
-  if (betterMatchMemo.size > 2000) betterMatchMemo.delete(betterMatchMemo.keys().next().value as string)
+  betterMatchMemo.set(cp.id, inputsKey)
+  if (betterMatchMemo.size > 5000) betterMatchMemo.delete(betterMatchMemo.keys().next().value as string)
   const next = { suggestedPositionId: match?.positionId ?? null, suggestedPositionScore: match?.score ?? null, suggestedPositionReason: match?.reason ?? null }
   const changed = next.suggestedPositionId !== cp.suggestedPositionId || next.suggestedPositionScore !== cp.suggestedPositionScore
   if (changed || next.suggestedPositionReason !== cp.suggestedPositionReason) {

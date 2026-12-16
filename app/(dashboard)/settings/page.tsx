@@ -53,6 +53,11 @@ export default async function SettingsPage({
       create: { key: 'BETTER_MATCH_MIN_SCORE', value: '70', description: 'Minimum real fit score (0–100) a suggested position needs to show "Better match", unless that position sets its own vendor/direct minimum for the candidate\'s source.' },
     }),
     db.systemSettings.upsert({
+      where: { key: 'BETTER_MATCH_TRIGGER_SCORE' },
+      update: {},
+      create: { key: 'BETTER_MATCH_TRIGGER_SCORE', value: '80', description: 'Better match is computed automatically only for active candidates in Applied / Contacted / Screening whose current fit score is below this (0–100). Others can use "Check for a better match".' },
+    }),
+    db.systemSettings.upsert({
       where: { key: 'BULK_UPLOAD_PRESELECT_SCORE' },
       update: {},
       create: { key: 'BULK_UPLOAD_PRESELECT_SCORE', value: '70', description: 'Fit score (0–100) at or above which bulk CV upload rows are preselected for "Add to pipeline".' },
