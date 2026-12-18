@@ -219,7 +219,7 @@ type PoolProfile = { id: string; candidateId: string | null; primarySkill: strin
 // getOrComputeFitScore so the numbers equal Find Candidates / add-to-position (FitScoreCache)
 async function matchTalentOsPositions(profiles: PoolProfile[], topN: number, summary: MatchingSummary, excludedPositions: Set<string>) {
   const withCandidate = profiles.filter((p): p is PoolProfile & { candidateId: string } => !!p.candidateId)
-  const assignable = await getAssignablePositionsForCandidates(withCandidate.map((p) => p.candidateId))
+  const assignable = await getAssignablePositionsForCandidates(withCandidate.map((p) => p.candidateId), { excludeVirtuallyClosed: true })
   for (const [k, list] of assignable) assignable.set(k, list.filter((p) => !excludedPositions.has(p.id)))
   const positionIds = [...new Set([...assignable.values()].flat().map((p) => p.id))]
   summary.positions = positionIds.length

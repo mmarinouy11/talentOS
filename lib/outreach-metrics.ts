@@ -1,5 +1,6 @@
 import { db } from './db'
 import { elapsedBusinessDaysInTz } from './business-days'
+import { getVirtuallyClosedPositionIds } from './virtually-closed'
 
 // Outreach (informational, NOT part of achievement). One calculation shared by the Recruiter Performance report
 // and the weekly recruiter email.
@@ -86,7 +87,10 @@ export async function computeOutreach(monthStart: Date, monthEnd: Date, now: Dat
       candidate: { select: { firstName: true, lastName: true } }, position: { select: { title: true, client: true } },
     },
   })
+  // Positions covered by an offer (virtually closed) get no follow-up reminders
+  const covered = await getVirtuallyClosedPositionIds([...new Set(current.map((c) => c.positionId))])
   for (const cp of current) {
+    if (covered.has(cp.positionId)) continue
     const bd = elapsedBusinessDaysInTz(cp.stageEnteredAt, now, TZ)
     if (bd < followupDays) continue
     get(cp.recruiterId).awaitingOverdue.push({

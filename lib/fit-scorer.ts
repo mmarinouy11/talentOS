@@ -6,6 +6,7 @@ import { locationAllowed } from './location'
 import { loadCvTextForScoring, FIT_CV_TEXT_MAX_CHARS } from './cv-text'
 import { withAiFeature } from './ai-usage'
 import { HIRED_CANDIDATE_POSITION_WHERE, isPositionFulfilled } from './position-fulfillment'
+import { getVirtuallyClosedPositionIds } from './virtually-closed'
 
 // Bump whenever the fit prompt, rubric or output shape changes: invalidates every cached score
 export const FIT_PROMPT_VERSION = 'fit-v3'
@@ -363,8 +364,10 @@ async function findOtherPositions(
     },
   })
 
+  // Virtually closed positions (hired + active offers cover the headcount) are never suggested
+  const covered = await getVirtuallyClosedPositionIds(positions.map((p) => p.id))
   return positions
-    .filter((p) => !isPositionFulfilled(p.headcount, p._count.candidatePositions))
+    .filter((p) => !isPositionFulfilled(p.headcount, p._count.candidatePositions) && !covered.has(p.id))
     .filter((p) => locationAllowed(p.location, country))
     .map((p) => {
       const skills = [...new Set([...p.coreSkills, ...p.jdSkills].map((s) => s.trim().toLowerCase()))]

@@ -1,3 +1,4 @@
+import { getVirtuallyClosedPositionIds } from './virtually-closed'
 import { db } from './db'
 import { withAiFeature } from './ai-usage'
 import { callClaudeJSON } from './anthropic'
@@ -14,7 +15,7 @@ import type { RecruiterTargets } from './recruiter-targets'
 export type TipKind =
   | 'first_submission_due' | 'shortlist_overdue'
   | 'low_qualification_rate' | 'tech_rejections_common_gap' | 'stuck_candidates' | 'contacted_overdue'
-  | 'redeployment_matches' | 'strong_existing_candidates'
+  | 'redeployment_matches' | 'strong_existing_candidates' | 'covered_by_offer'
 
 export interface TipFact {
   kind: TipKind
@@ -34,10 +35,32 @@ export async function detectRecruiterTips(
   now: Date = new Date(),
 ): Promise<TipFact[]> {
   const tips: TipFact[] = []
-  const positions = await db.position.findMany({
+  const allPositions = await db.position.findMany({
     where: { recruiterId, status: 'OPEN', type: 'REQUISITION', deletedAt: null },
     select: { id: true, title: true, client: true, createdAt: true, convertedAt: true },
   })
+  // Virtually closed (hired + active offers cover the headcount): no rule tips at all, only one "covered by an
+  // offer" tip when other candidates are still active there
+  const covered = await getVirtuallyClosedPositionIds(allPositions.map((p) => p.id))
+  const positions = allPositions.filter((p) => !covered.has(p.id))
+  if (covered.size > 0) {
+    const others = await db.candidatePosition.groupBy({
+      by: ['positionId'],
+      where: { positionId: { in: [...covered] }, status: 'ACTIVE', stage: { notIn: ['OFFER', 'HIRED'] }, candidate: { deletedAt: null } },
+      _count: { _all: true },
+    })
+    for (const r of others) {
+      const p = allPositions.find((x) => x.id === r.positionId)
+      const n = r._count._all
+      if (!p || n === 0) continue
+      const title = `${p.title} (${p.client})`
+      tips.push({
+        kind: 'covered_by_offer', priority: 2, weight: n, positionTitle: title,
+        facts: { otherActiveCandidates: n },
+        template: `${title} is covered by an offer: close or put on hold the other ${n} active candidate${n === 1 ? '' : 's'}.`,
+      })
+    }
+  }
   const posIds = positions.map((p) => p.id)
   const titleOf = new Map(positions.map((p) => [p.id, `${p.title} (${p.client})`]))
 
@@ -175,7 +198,9 @@ export async function detectRecruiterTips(
     select: { stage: true, stageEnteredAt: true, positionId: true, position: { select: { title: true, client: true } }, interviews: { where: { status: { not: 'CANCELLED' }, scheduledAt: { gt: now } }, select: { id: true } } },
   })
   const stuck = new Map<string, { title: string; n: number; maxDays: number; stages: Map<string, number> }>()
+  const coveredActive = await getVirtuallyClosedPositionIds([...new Set(active.map((cp) => cp.positionId))])
   for (const cp of active) {
+    if (coveredActive.has(cp.positionId)) continue
     const days = Math.floor((now.getTime() - cp.stageEnteredAt.getTime()) / DAY)
     if (days < STALLED_AMBER_DAYS || cp.interviews.length > 0) continue
     const e = stuck.get(cp.positionId) ?? { title: `${cp.position.title} (${cp.position.client})`, n: 0, maxDays: 0, stages: new Map() }

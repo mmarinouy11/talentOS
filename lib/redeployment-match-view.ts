@@ -35,7 +35,7 @@ export async function getVisibleMatches(): Promise<{ people: PersonMatches[]; gr
   const excluded = await getExcludedTargets()
   const byKey = new Map(groups.filter((g) => !excluded.groupKeys.has(g.groupKey)).map((g) => [g.groupKey, g]))
   const candidateIds = profiles.map((p) => p.candidate?.id).filter((x): x is string => !!x)
-  const assignable = await getAssignablePositionsForCandidates(candidateIds)
+  const assignable = await getAssignablePositionsForCandidates(candidateIds, { excludeVirtuallyClosed: true })
 
   const people = profiles.map((p) => {
     const open = new Map((p.candidate ? assignable.get(p.candidate.id) ?? [] : []).map((a) => [a.id, a]))

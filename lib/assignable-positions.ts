@@ -1,5 +1,6 @@
 import { db } from './db'
 import { HIRED_CANDIDATE_POSITION_WHERE, isPositionFulfilled } from './position-fulfillment'
+import { getVirtuallyClosedPositionIds } from './virtually-closed'
 
 export type AssignablePosition = {
   id: string; title: string; client: string; type: 'REQUISITION' | 'PROACTIVE'
@@ -27,13 +28,17 @@ async function getOpenUnfulfilledPositions(): Promise<AssignablePosition[]> {
 
 // Per candidate: the assignable positions minus those where the candidate already has a CandidatePosition
 // (any status). One query for positions and one for existing links, whatever the number of candidates.
-export async function getAssignablePositionsForCandidates(candidateIds: string[]): Promise<Map<string, AssignablePosition[]>> {
-  const [positions, links] = await Promise.all([
+// opts.excludeVirtuallyClosed: automatic suggestions only (Redeployment matching and its visibility); the manual
+// add-to-position picker and route keep every assignable position
+export async function getAssignablePositionsForCandidates(candidateIds: string[], opts: { excludeVirtuallyClosed?: boolean } = {}): Promise<Map<string, AssignablePosition[]>> {
+  const [allPositions, links] = await Promise.all([
     getOpenUnfulfilledPositions(),
     candidateIds.length > 0
       ? db.candidatePosition.findMany({ where: { candidateId: { in: candidateIds } }, select: { candidateId: true, positionId: true } })
       : Promise.resolve([]),
   ])
+  const covered = opts.excludeVirtuallyClosed ? await getVirtuallyClosedPositionIds(allPositions.map((p) => p.id)) : new Set<string>()
+  const positions = allPositions.filter((p) => !covered.has(p.id))
   const taken = new Map<string, Set<string>>()
   for (const l of links) {
     if (!taken.has(l.candidateId)) taken.set(l.candidateId, new Set())

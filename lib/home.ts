@@ -3,7 +3,7 @@ import { db } from '@/lib/db'
 import { elapsedBusinessDaysInTz } from '@/lib/business-days'
 import { getTimeInStage } from '@/lib/analytics'
 import { getContactedFollowupDays } from '@/lib/contacted-settings'
-import { isHiredCandidatePosition, isPositionFulfilled } from '@/lib/position-fulfillment'
+import { isHiredCandidatePosition, isPositionFulfilled, isActiveOffer, isPositionVirtuallyClosed } from '@/lib/position-fulfillment'
 import {
   HOME_TIMEZONE, STALLED_AMBER_DAYS, STARTING_SOON_DAYS,
 } from '@/lib/home-thresholds'
@@ -136,6 +136,8 @@ export async function getHomeData(now = new Date()): Promise<HomeData> {
     // Fulfilled positions are left out of the pending-action sections (feedback, no next step,
     // new applications, bottlenecks); today's interviews and starting soon still include them
     const fulfilled = isPositionFulfilled(p.headcount, hired)
+    // Covered by an offer: no Awaiting response / No next step items for this position
+    const virtuallyClosed = isPositionVirtuallyClosed({ headcount: p.headcount, hiredCount: hired, activeOfferCount: p.candidatePositions.filter(isActiveOffer).length })
     let oldestWaitBd: number | null = null
     let pipeAgeDays: number | null = null
 
@@ -158,7 +160,7 @@ export async function getHomeData(now = new Date()): Promise<HomeData> {
       const snapStage = cp.stage === 'CONTACTED' ? 'APPLIED' : cp.stage
       if ((SNAPSHOT_STAGES as readonly string[]).includes(snapStage)) stageCounts[snapStage as keyof typeof stageCounts]++
       if (fulfilled) continue
-      if (cp.stage === 'CONTACTED') {
+      if (cp.stage === 'CONTACTED' && !virtuallyClosed) {
         const enteredAt = cp.stageHistory[0]?.movedAt ?? cp.stageEnteredAt
         const bd = elapsedBusinessDaysInTz(enteredAt, now, HOME_TIMEZONE)
         awaiting.push({ ...ref, recruiterId: cp.recruiterId, ownerName: cp.recruiter.name?.trim().split(/\s+/)[0] ?? null, businessDays: bd, overdue: bd >= followupDays })
@@ -193,7 +195,7 @@ export async function getHomeData(now = new Date()): Promise<HomeData> {
       // (b) Stalled: past Pipeline, long in stage, nothing scheduled ahead, not already waiting for a decision
       const hasFutureInterview = cp.interviews.some((iv) => iv.scheduledAt && iv.scheduledAt > now)
       // Contacted has its own "Awaiting response" list
-      if (cp.stage !== 'APPLIED' && cp.stage !== 'CONTACTED' && !waitingForThisCp && daysInStage >= STALLED_AMBER_DAYS && !hasFutureInterview) {
+      if (!virtuallyClosed && cp.stage !== 'APPLIED' && cp.stage !== 'CONTACTED' && !waitingForThisCp && daysInStage >= STALLED_AMBER_DAYS && !hasFutureInterview) {
         stalled.push({ ...ref, stage: cp.stage, daysInStage })
       }
 
